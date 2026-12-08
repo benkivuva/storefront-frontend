@@ -6,6 +6,8 @@ export default defineNuxtConfig({
   // resolves on the client because the access token is memory-only.
   ssr: true,
 
+  components: [{ path: '~/components', pathPrefix: false }],
+
   devtools: { enabled: false },
 
   app: {
