@@ -1,0 +1,13 @@
+export type IconName
+  = | 'alert-circle'
+    | 'arrow-right'
+    | 'check'
+    | 'chevron-down'
+    | 'eye'
+    | 'eye-off'
+    | 'info'
+    | 'logout'
+    | 'moon'
+    | 'sun'
+    | 'user'
+    | 'x'
