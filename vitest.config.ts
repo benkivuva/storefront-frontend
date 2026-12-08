@@ -9,11 +9,14 @@ export default defineVitestConfig({
       },
     },
     setupFiles: ['./tests/setup.ts'],
-    include: ['tests/**/*.spec.ts'],
+    include: [
+      'tests/components/**/*.spec.ts',
+      'tests/stores/**/*.spec.ts',
+      'tests/utils/**/*.spec.ts',
+    ],
     hookTimeout: 120_000,
     testTimeout: 120_000,
     fileParallelism: false,
-    isolate: false,
     maxWorkers: 1,
     coverage: {
       provider: 'v8',
