@@ -50,6 +50,8 @@ export default defineNuxtConfig({
     public: {
       // Browser calls go directly to the Go API.
       apiBase: 'http://localhost:8080',
+      // Used for canonical URLs and Open Graph metadata.
+      siteUrl: 'http://localhost:3000',
       demoMode: false,
     },
   },

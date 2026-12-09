@@ -19,6 +19,12 @@ const auth = useAuthStore()
         >
           Home
         </NuxtLink>
+        <NuxtLink
+          to="/products"
+          class="inline-flex h-11 items-center rounded-md px-3 text-sm font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-canvas-subtle hover:text-ink"
+        >
+          Products
+        </NuxtLink>
       </nav>
 
       <div class="ms-auto flex items-center gap-2">
