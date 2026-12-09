@@ -27,9 +27,10 @@ const selectedCategory = computed(() =>
 )
 const activeFilterCount = computed(() => catalogActiveFilterCount(query.value))
 const busy = computed(() => catalogStatus.value === 'pending')
-const showSkeleton = useDelayedFlag(
-  computed(() => busy.value && productsList.value.length === 0),
-)
+// Nuxt carries the previous async-data value into a new key, so the old grid
+// would otherwise stay on screen until the next page arrives. Replace it with
+// the geometry-matched skeleton for the whole request instead.
+const showSkeleton = computed(() => busy.value)
 
 const categoriesFailed = computed(() => Boolean(categoriesRequest.error.value))
 const unknownCategory = computed(
@@ -99,12 +100,15 @@ watch(
   },
 )
 
+function scrollToResults() {
+  resultsTop.value?.scrollIntoView({ block: 'start' })
+}
+
 watch(
-  () =>
-    `${catalogFilterSignature(query.value)}:${query.value.page}:${query.value.cursor}`,
+  () => `${query.value.page}:${query.value.cursor}`,
   async () => {
     await nextTick()
-    resultsTop.value?.scrollIntoView({ block: 'start' })
+    scrollToResults()
   },
 )
 
@@ -226,8 +230,8 @@ useHead({
       </div>
     </header>
 
-    <div class="mt-8 grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside class="hidden lg:block">
+    <div class="mt-8 grid gap-8 md:grid-cols-[240px_minmax(0,1fr)]">
+      <aside class="hidden md:block">
         <div class="sticky top-20">
           <FilterRail
             :query="query"
@@ -240,10 +244,7 @@ useHead({
       </aside>
 
       <div>
-        <div
-          ref="resultsTop"
-          class="scroll-mt-20"
-        >
+        <div class="scroll-mt-20">
           <SortToolbar
             :count="productsList.length"
             :sort="query.sort"
@@ -294,7 +295,8 @@ useHead({
         </div>
 
         <div
-          class="mt-6"
+          ref="resultsTop"
+          class="mt-6 scroll-mt-20"
           :aria-busy="busy"
         >
           <CatalogSkeleton v-if="showSkeleton" />
@@ -310,7 +312,7 @@ useHead({
           />
 
           <BaseEmptyState
-            v-else-if="productsList.length === 0"
+            v-else-if="productsList.length === 0 && !busy"
             :title="emptyTitle"
             :description="emptyDescription"
           >
@@ -350,18 +352,21 @@ useHead({
             <ProductGrid
               :products="productsList"
               :categories="categories"
+              :highlight="query.q"
             />
           </template>
         </div>
 
-        <CatalogPagination
-          v-if="productsList.length > 0"
-          :previous="previousLocation"
-          :next="nextLocation"
-          :page="query.page"
-          :shown="productsList.length"
-          @next="handleNext"
-        />
+        <div @click="scrollToResults">
+          <CatalogPagination
+            v-if="productsList.length > 0 && !busy"
+            :previous="previousLocation"
+            :next="nextLocation"
+            :page="query.page"
+            :shown="productsList.length"
+            @next="handleNext"
+          />
+        </div>
       </div>
     </div>
 

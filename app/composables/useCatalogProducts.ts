@@ -54,8 +54,8 @@ export async function useCatalogProducts(categories: Ref<Category[]>) {
   )
 
   // SSR must block so the first HTML already contains products. Client
-  // navigations stay non-blocking, which lets the grid show its updating state
-  // and lets `useDelayedFlag` control when the skeleton appears.
+  // navigations stay non-blocking, which lets the page render its skeleton and
+  // updating state while the next key is fetched.
   if (import.meta.server) {
     await request
   }

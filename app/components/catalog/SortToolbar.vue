@@ -55,7 +55,7 @@ function updateSort(event: Event) {
     <div class="flex items-center gap-2">
       <BaseButton
         variant="secondary"
-        class="lg:hidden"
+        class="md:hidden"
         @click="emit('open-filters')"
       >
         <BaseIcon

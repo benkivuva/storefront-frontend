@@ -30,6 +30,7 @@ const disabledClass = 'inline-flex h-8 items-center gap-1.5 rounded-md border bo
       <NuxtLink
         v-if="props.previous"
         :to="props.previous"
+        :prefetch="false"
         :class="linkClass"
       >
         <BaseIcon
@@ -53,6 +54,7 @@ const disabledClass = 'inline-flex h-8 items-center gap-1.5 rounded-md border bo
       <NuxtLink
         v-if="props.next"
         :to="props.next"
+        :prefetch="false"
         :class="linkClass"
         @click="emit('next')"
       >

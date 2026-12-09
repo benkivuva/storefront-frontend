@@ -26,9 +26,9 @@ const open = defineModel<boolean>('open', { default: false })
 const placementClass = computed(() => {
   if (props.placement === 'sheet') {
     return [
-      'inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-xl border-t p-6',
-      'sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[80dvh] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border',
-      props.size === 'md' ? 'sm:w-[640px]' : 'sm:w-[480px]',
+      'inset-y-0 end-0 w-[min(20rem,100%)] overflow-y-auto rounded-none border-s p-6',
+      'md:inset-y-auto md:end-auto md:top-1/2 md:left-1/2 md:max-h-[80dvh] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-xl md:border',
+      props.size === 'md' ? 'md:w-[640px]' : 'md:w-[480px]',
     ]
   }
 
