@@ -605,7 +605,7 @@ paths:
           schema: { type: string, format: uuid }
         - name: q
           in: query
-          description: Case-insensitive name/SKU search.
+          description: Case-insensitive partial name/SKU search.
           schema: { type: string }
         - name: in_stock
           in: query

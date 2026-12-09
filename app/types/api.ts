@@ -2522,7 +2522,7 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description Filter by category UUID. */
                 category?: string;
-                /** @description Case-insensitive name/SKU search. */
+                /** @description Case-insensitive partial name/SKU search. */
                 q?: string;
                 /** @description When `true`, only products with available stock. */
                 in_stock?: boolean;
