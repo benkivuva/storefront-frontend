@@ -18,6 +18,8 @@ const paths: Record<IconName, string[]> = {
   'arrow-right': ['M4 12h16', 'm14 6 6 6-6 6'],
   'check': ['m5 12 4 4L19 6'],
   'chevron-down': ['m6 9 6 6 6-6'],
+  'chevron-left': ['m15 6-6 6 6 6'],
+  'chevron-right': ['m9 6 6 6-6 6'],
   'eye': [
     'M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z',
     'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
@@ -35,6 +37,15 @@ const paths: Record<IconName, string[]> = {
     'M15 12H3',
   ],
   'moon': ['M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z'],
+  'search': ['M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z', 'm20 20-4-4'],
+  'sliders': [
+    'M4 7h10',
+    'M18 7h2',
+    'M14 4v6',
+    'M4 17h2',
+    'M10 17h10',
+    'M6 14v6',
+  ],
   'sun': [
     'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
     'M12 2v2',

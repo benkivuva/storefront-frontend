@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Category, Product } from '~/types/models'
+
+const props = withDefaults(
+  defineProps<{
+    products: Product[]
+    categories?: Category[]
+  }>(),
+  { categories: () => [] },
+)
+
+const categoryNames = computed(
+  () => new Map(props.categories.map(category => [category.id, category.name])),
+)
+
+function categoryName(product: Product): string | undefined {
+  return product.category_id
+    ? categoryNames.value.get(product.category_id)
+    : undefined
+}
+</script>
+
+<template>
+  <ul
+    role="list"
+    class="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+  >
+    <li
+      v-for="product in props.products"
+      :key="product.id"
+    >
+      <ProductCard
+        :product="product"
+        :category-name="categoryName(product)"
+      />
+    </li>
+  </ul>
+</template>

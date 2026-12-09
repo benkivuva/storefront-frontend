@@ -11,6 +11,7 @@ export default defineVitestConfig({
     setupFiles: ['./tests/setup.ts'],
     include: [
       'tests/components/**/*.spec.ts',
+      'tests/composables/**/*.spec.ts',
       'tests/stores/**/*.spec.ts',
       'tests/utils/**/*.spec.ts',
     ],

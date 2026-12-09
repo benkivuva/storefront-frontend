@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import {
   DialogClose,
   DialogContent,
@@ -15,11 +16,27 @@ const props = withDefaults(
     title: string
     description?: string
     size?: 'sm' | 'md'
+    placement?: 'center' | 'sheet'
   }>(),
-  { size: 'sm' },
+  { size: 'sm', placement: 'center' },
 )
 
 const open = defineModel<boolean>('open', { default: false })
+
+const placementClass = computed(() => {
+  if (props.placement === 'sheet') {
+    return [
+      'inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-xl border-t p-6',
+      'sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[80dvh] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:border',
+      props.size === 'md' ? 'sm:w-[640px]' : 'sm:w-[480px]',
+    ]
+  }
+
+  return [
+    'left-1/2 top-1/2 w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-6',
+    props.size === 'md' ? 'max-w-[640px]' : 'max-w-[480px]',
+  ]
+})
 </script>
 
 <template>
@@ -36,8 +53,8 @@ const open = defineModel<boolean>('open', { default: false })
 
       <DialogContent
         :class="[
-          'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line bg-surface p-6 shadow-overlay',
-          props.size === 'md' ? 'max-w-[640px]' : 'max-w-[480px]',
+          'fixed z-50 border-line bg-surface shadow-overlay',
+          placementClass,
         ]"
       >
         <DialogTitle class="pe-8 text-lg font-semibold tracking-[-0.01em] text-ink">
