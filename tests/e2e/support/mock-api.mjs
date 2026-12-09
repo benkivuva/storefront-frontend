@@ -48,7 +48,7 @@ const seeds = [
   ['Glass Storage Jar', 'HSE-101', 'household', 45000, 'STANDARD_16', true],
   ['Mango Juice 1L', 'BEV-101', 'beverages', 22000, 'STANDARD_16', true],
   ['Rice 5kg', 'GRO-101', 'groceries', 68000, 'ZERO_RATED', true],
-  ['Pain Relief Tablets', 'PHA-101', 'pharmacy', 12000, 'EXEMPT', false],
+  ['Panadol Extra 500mg', 'PHA-101', 'pharmacy', 12000, 'EXEMPT', false],
 ]
 
 const fillerNames = [
@@ -111,9 +111,17 @@ const catalog = seeds.map((seed, index) => {
   }
 })
 
-for (const [index, name] of fillerNames.entries()) {
+const PRODUCT_COUNT = 120
+
+for (let index = 0; catalog.length < PRODUCT_COUNT; index += 1) {
   const category = categories[index % categories.length]
   if (!category) continue
+
+  const baseName = fillerNames[index % fillerNames.length]
+  if (!baseName) continue
+
+  const cycle = Math.floor(index / fillerNames.length)
+  const name = cycle === 0 ? baseName : `${baseName} ${cycle + 1}`
 
   const productIndex = catalog.length
   const priceMinor = 9000 + ((index * 7919) % 240000)

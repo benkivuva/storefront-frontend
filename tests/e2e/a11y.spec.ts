@@ -66,3 +66,21 @@ test('product detail has no detectable accessibility violations', async ({
 
   expect(results.violations).toEqual([])
 })
+
+test('search suggestions have no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page)
+  await page.goto('/products')
+
+  await page.getByRole('combobox', { name: 'Search products' }).fill('towel')
+  await expect(
+    page.getByRole('listbox', { name: 'Product suggestions' }),
+  ).toBeVisible()
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
