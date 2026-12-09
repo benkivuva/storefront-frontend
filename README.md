@@ -64,9 +64,16 @@ tests/                  Vitest and Playwright tests
 
 - `/products` is a public SSR page. The Nuxt server fetches products and
   categories directly from the Go API; no token or refresh cookie is involved.
+- Search is partially matching. The input debounces for 300 ms and shows a
+  keyboard-accessible typeahead with the top five name/price matches
+  (`limit=5`). Enter submits the search, Escape closes the suggestions and
+  clears the term. Matching text is highlighted in product card titles.
 - Filters, sort, and pagination live in the URL and survive a reload:
   `q`, `category` (slug), `in_stock`, `min_price`, `max_price`, `sort`,
   `cursor`, `page`, and `limit`.
+- Below 768px the filter rail becomes a slide-over panel opened from the
+  Filters button. Pagination scrolls back to the top of the grid and shows a
+  geometry-matched skeleton while the next page loads.
 - Price fields in the URL are whole KES shillings. They are converted to minor
   units at the API boundary. All money rendering is deterministic and uses
   integer minor units.
@@ -101,10 +108,11 @@ refresh, the auth store, catalog query normalization, money formatting, and the
 catalog components.
 
 Playwright runs the app on `http://localhost:3100` against a small mock of the
-public Go API on `http://localhost:8081`. The mock server is required because
-the catalog is rendered during SSR, where browser-level route interception
-cannot see the request. Auth traffic is still mocked at the browser network
-layer. Set `CI=true` to serve the production build (`pnpm build` first).
+public Go API on `http://localhost:8081`. The mock is seeded with 120 products
+to exercise six catalog pages and supports partial search. The mock server is
+required because the catalog is rendered during SSR, where browser-level route
+interception cannot see the request. Auth traffic is still mocked at the browser
+network layer. Set `CI=true` to serve the production build (`pnpm build` first).
 
 ## Status
 
