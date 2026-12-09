@@ -46,6 +46,15 @@ describe('ProductCard', () => {
       `/products/${product.id}`,
     )
   })
+
+  it('highlights matching title text while keeping the full name', async () => {
+    const wrapper = await mountSuspended(ProductCard, {
+      props: { product, highlight: 'jogoo' },
+    })
+
+    expect(wrapper.get('mark').text()).toBe('Jogoo')
+    expect(wrapper.get('h2').text()).toBe('Unga wa Jogoo 2kg')
+  })
 })
 
 describe('ProductGrid', () => {

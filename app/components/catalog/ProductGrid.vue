@@ -6,8 +6,9 @@ const props = withDefaults(
   defineProps<{
     products: Product[]
     categories?: Category[]
+    highlight?: string
   }>(),
-  { categories: () => [] },
+  { categories: () => [], highlight: '' },
 )
 
 const categoryNames = computed(
@@ -33,6 +34,7 @@ function categoryName(product: Product): string | undefined {
       <ProductCard
         :product="product"
         :category-name="categoryName(product)"
+        :highlight="props.highlight"
       />
     </li>
   </ul>
