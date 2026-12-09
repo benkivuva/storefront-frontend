@@ -1,4 +1,4 @@
-import { ApiError } from '~/types/problem'
+import { asApiError } from '~/utils/problem'
 
 const messages: Record<string, string> = {
   INVALID_CREDENTIALS: 'Email or password is incorrect.',
@@ -36,26 +36,29 @@ const messages: Record<string, string> = {
 
 export function useProblem() {
   function message(error: unknown): string {
-    if (!(error instanceof ApiError)) {
+    const apiError = asApiError(error)
+
+    if (!apiError) {
       return messages.INTERNAL as string
     }
 
-    if (error.code === 'RATE_LIMITED' && error.retryAfterSeconds) {
-      const unit = error.retryAfterSeconds === 1 ? 'second' : 'seconds'
-      return `Too many requests. Try again in ${error.retryAfterSeconds} ${unit}.`
+    if (apiError.code === 'RATE_LIMITED' && apiError.retryAfterSeconds) {
+      const unit = apiError.retryAfterSeconds === 1 ? 'second' : 'seconds'
+      return `Too many requests. Try again in ${apiError.retryAfterSeconds} ${unit}.`
     }
 
-    return messages[error.code] ?? (messages.INTERNAL as string)
+    return messages[apiError.code] ?? (messages.INTERNAL as string)
   }
 
   function supportId(error: unknown): string | undefined {
-    return error instanceof ApiError ? error.requestId : undefined
+    return asApiError(error)?.requestId
   }
 
   function retryable(error: unknown): boolean {
-    if (!(error instanceof ApiError)) return false
-    if (error.code === 'PROVIDER_REJECTED') return false
-    return error.status === 429 || error.status >= 500
+    const apiError = asApiError(error)
+    if (!apiError) return false
+    if (apiError.code === 'PROVIDER_REJECTED') return false
+    return apiError.status === 429 || apiError.status >= 500
   }
 
   return { message, supportId, retryable }

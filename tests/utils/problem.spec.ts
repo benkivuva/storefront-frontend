@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '~/types/problem'
-import { parseProblem, toApiError } from '~/utils/problem'
+import { asApiError, parseProblem, toApiError } from '~/utils/problem'
 
 describe('parseProblem', () => {
   it('parses a problem document', () => {
@@ -72,5 +72,57 @@ describe('toApiError', () => {
     expect(error.status).toBe(0)
     expect(error.code).toBe('NETWORK')
     expect(error.isNetwork).toBe(true)
+  })
+})
+
+describe('asApiError', () => {
+  it('unwraps the cause Nuxt attaches to a re-thrown error', () => {
+    const original = new ApiError(
+      { type: 'about:blank', title: 'Nope', status: 404, code: 'NOT_FOUND' },
+      404,
+      'req-1',
+    )
+
+    expect(asApiError({ statusCode: 404, cause: original })).toBe(original)
+  })
+
+  it('keeps an ApiError that was not wrapped', () => {
+    const error = new ApiError(
+      { type: 'about:blank', title: 'Nope', status: 500, code: 'INTERNAL' },
+      500,
+    )
+
+    expect(asApiError(error)).toBe(error)
+  })
+
+  it('recovers a wrapped ofetch error and its problem document', () => {
+    const wrapped = {
+      statusCode: 404,
+      cause: {
+        response: {
+          status: 404,
+          _data: { title: 'Product not found', status: 404, code: 'NOT_FOUND' },
+          headers: new Headers({ 'x-request-id': 'req-404' }),
+        },
+      },
+    }
+
+    expect(asApiError(wrapped)).toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+      requestId: 'req-404',
+    })
+  })
+
+  it('falls back to the preserved HTTP status after serialization', () => {
+    expect(asApiError({ statusCode: 404 })).toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    })
+    expect(asApiError({ statusCode: 500 })).toMatchObject({
+      status: 500,
+      code: 'INTERNAL',
+    })
+    expect(asApiError(new Error('plain'))).toBeNull()
   })
 })
