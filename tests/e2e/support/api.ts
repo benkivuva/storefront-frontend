@@ -9,10 +9,10 @@ export const demoUser = {
   created_at: '2026-01-01T09:00:00Z',
 }
 
-const apiOrigin = 'http://localhost:8080'
+const apiOrigin = 'http://localhost:8081'
 
 const corsHeaders = {
-  'access-control-allow-origin': 'http://localhost:3000',
+  'access-control-allow-origin': 'http://localhost:3100',
   'access-control-allow-credentials': 'true',
   'access-control-allow-headers': 'content-type, authorization',
   'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
@@ -34,7 +34,7 @@ export async function mockApi(page: Page, options: MockApiOptions = {}) {
   const loginMode = options.login ?? 'success'
   let refreshValid = options.session ?? false
 
-  await page.route(`${apiOrigin}/**`, async (route) => {
+  await page.route(`${apiOrigin}/api/v1/auth/**`, async (route) => {
     const request = route.request()
 
     if (request.method() === 'OPTIONS') {

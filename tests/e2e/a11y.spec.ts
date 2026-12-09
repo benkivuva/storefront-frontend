@@ -40,3 +40,29 @@ test('register page has no detectable accessibility violations', async ({
 
   expect(results.violations).toEqual([])
 })
+
+test('catalog page has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page)
+  await page.goto('/products')
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
+
+test('product detail has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page)
+  await page.goto('/products/00000000-0000-4000-8000-000000000001')
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
