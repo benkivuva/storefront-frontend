@@ -47,17 +47,38 @@ app/
   assets/css/main.css   design tokens, fonts, and base styles
   components/base/      BaseButton, BaseInput, BaseAlert, ...
   components/auth/      AuthPanel
+  components/catalog/   product grid, filters, search, pagination
   components/layout/    header, footer, logo, theme toggle
-  composables/          useApi, useServerApi, useProblem
+  composables/          API, problem, catalog data, debounced search
   middleware/           auth and guest route guards
-  pages/                login, register, account
+  pages/                home, products, product detail, auth, account
   plugins/              session restore (client only)
   stores/auth.ts        in-memory session
-  utils/                API client, problem parsing, retry, redirects
+  utils/                API client, problem parsing, catalog query, money
 openapi/storefront.yaml pinned API contract
 scripts/                API type and design contract checks
 tests/                  Vitest and Playwright tests
 ```
+
+## Catalog
+
+- `/products` is a public SSR page. The Nuxt server fetches products and
+  categories directly from the Go API; no token or refresh cookie is involved.
+- Filters, sort, and pagination live in the URL and survive a reload:
+  `q`, `category` (slug), `in_stock`, `min_price`, `max_price`, `sort`,
+  `cursor`, `page`, and `limit`.
+- Price fields in the URL are whole KES shillings. They are converted to minor
+  units at the API boundary. All money rendering is deterministic and uses
+  integer minor units.
+- `sort=newest` uses the last product's `created_at` as its cursor. The other
+  sorts use an offset cursor. The API does not return a total count or a next
+  cursor, so the UI shows the count on the current page and offers
+  previous/next rather than inventing a total.
+- `/products/[id]` is keyed by the product UUID. Invalid or missing IDs render
+  the 404 page.
+- The contract has no product images or stock count. Cards use a restrained
+  typographic media tile and do not show fabricated availability. Checkout is
+  the authoritative stock check.
 
 ## Authentication
 
@@ -76,13 +97,16 @@ tests/                  Vitest and Playwright tests
 
 Unit and component tests use Vitest with `@nuxt/test-utils`. API behavior tests
 cover problem parsing, retry policy, redirect sanitization, the single-flight
-refresh, and the auth store.
+refresh, the auth store, catalog query normalization, money formatting, and the
+catalog components.
 
-Playwright tests run against the app with the API mocked at the browser network
-layer, so they verify the real client code without requiring a seeded backend.
-Set `CI=true` to serve the production build (`pnpm build` first).
+Playwright runs the app on `http://localhost:3100` against a small mock of the
+public Go API on `http://localhost:8081`. The mock server is required because
+the catalog is rendered during SSR, where browser-level route interception
+cannot see the request. Auth traffic is still mocked at the browser network
+layer. Set `CI=true` to serve the production build (`pnpm build` first).
 
 ## Status
 
-Phase 1 (scaffold, design system, and auth) is complete. Catalog, cart,
-checkout, payments, and orders are not built yet.
+Phase 2 (catalog) is complete. Cart, checkout, payments, and orders are not
+built yet.
