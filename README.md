@@ -132,8 +132,43 @@ tests/                  Vitest and Playwright tests
   `409 INSUFFICIENT_STOCK` links back to the cart, and an empty cart links back to
   the catalog.
 - A successful checkout clears the cart and opens `/orders/[id]`. The order page
-  is an honest summary in `PENDING_PAYMENT`; payment initiation and order history
-  belong to Phase 4.
+  shows an honest `PENDING_PAYMENT` summary with the payment window and the
+  totals the backend returned.
+
+## Payments and orders
+
+- `/orders` and `/orders/[id]` are authenticated, client-only views. SSR renders
+  a shell and skeleton, and the session is restored once on the client.
+- Payment methods are card, M-Pesa, and Airtel Money. No method is preselected.
+  Mobile money requires an E.164 phone number; local Kenyan formats are
+  normalized before sending.
+- Initiation always sends an `Idempotency-Key`. The intent is scoped to the
+  order, and the fingerprint is `orderId:method:phone`, so retrying the same
+  payment reuses the key while changing any detail rotates it. The key survives
+  network errors, `401`, `429`, `5xx`, and `409 REQUEST_IN_PROGRESS`; it is
+  retired after a terminal client error, `PROVIDER_REJECTED`, or any terminal
+  payment outcome.
+- A provider redirect is validated before it is rendered: only absolute `https:`
+  URLs, or `http:` on loopback hosts, without embedded credentials. `javascript:`,
+  `data:`, relative, and malformed URLs are rejected and never linked.
+- Status polling is bounded. It backs off to a capped interval, pauses while the
+  tab is hidden and resumes on return, aborts on unmount, and offers a manual
+  "Check status" once the automatic window is exhausted. There is no infinite
+  polling.
+- Terminal statuses are `SUCCEEDED`, `FAILED`, `EXPIRED`, `ORPHANED`, and
+  `REFUNDED`. Only `SUCCEEDED` is presented as paid. `ORPHANED` is shown as
+  needing review with an explicit "do not pay again" message; `FAILED` and
+  `EXPIRED` can start a new attempt while the order is still pending.
+- `GET /orders` returns the full history newest first with no server pagination.
+  The list slices it into pages of 10 and clamps the page after the list changes.
+- The order detail shows line items, subtotal, delivery, total, and an
+  "includes VAT" note; tax is included in prices and never added on top. Only
+  `PENDING_PAYMENT` orders can be cancelled, and cancellation asks for
+  confirmation.
+- Refunds are read-only. `REFUND_PENDING` and `REFUNDED` orders load
+  `GET /orders/{id}/refunds` and show each refund's status, amount, reason, and
+  timestamps. The order DTO has no address, status history, or invoice link, so
+  the UI does not invent them.
 
 ## Testing
 
@@ -141,21 +176,27 @@ Unit and component tests use Vitest with `@nuxt/test-utils`. API behavior tests
 cover problem parsing, retry policy, redirect sanitization, the single-flight
 refresh, the auth store, catalog query normalization, money formatting, cart
 totals and rollback, per-product mutation serialization, and idempotency key
-lifecycle.
+lifecycle. Payment coverage includes terminal states, order/method/phone
+fingerprints, polling bounds, and unsafe redirect rejection. Order coverage
+includes pagination clamping and status humanization.
 
 Playwright runs the app on `http://localhost:3100` against a small mock of the
 public Go API on `http://localhost:8081`. The mock is seeded with 120 products
 to exercise six catalog pages and supports partial search, cart mutations,
-saved addresses, idempotent checkout, and order retrieval. The mock server is
-required because the catalog is rendered during SSR, where browser-level route
-interception cannot see the request. Auth traffic is still mocked at the browser
-network layer. `mockApi()` resets cart, address, order, and idempotency state
-before each test; seeded carts and price overrides are passed through its
-`state` option. Set `CI=true` to serve the production build (`pnpm build` first).
+saved addresses, idempotent checkout, order retrieval, payment initiation and
+status, cancellation, and refunds. It also exposes `/__e2e` helpers to seed
+orders and queue payment outcomes so tests can drive every terminal state
+deterministically. The mock server is required because the catalog is rendered
+during SSR, where browser-level route interception cannot see the request. Auth
+traffic is still mocked at the browser network layer. `mockApi()` resets cart,
+address, order, payment, and idempotency state before each test; seeded carts,
+orders, and price overrides are passed through its `state` option or seed
+helpers. Set `CI=true` to serve the production build (`pnpm build` first).
 
 ## Status
 
-Phase 3 (cart and checkout) is complete. Payments, order history, and order
-management are not built yet; placing an order stops at the pending-payment
-order page.
+Phase 4 (payments and orders) is complete: payment selection, initiation,
+bounded status polling, order history, order detail, cancellation, and refund
+visibility are built and covered by unit, component, and end-to-end tests. The
+admin console remains out of scope.
 
