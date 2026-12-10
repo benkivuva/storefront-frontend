@@ -27,6 +27,7 @@ const messages: Record<string, string> = {
   PAYMENT_METHOD_UNAVAILABLE: 'That payment method is unavailable.',
   PROVIDER_UNAVAILABLE: 'Payments are temporarily unavailable. Please retry.',
   PROVIDER_REJECTED: 'The payment was declined.',
+  INVALID_PAYMENT_REDIRECT: 'The payment provider returned an unsafe link. Please try again or contact support.',
   ADDRESS_LIMIT: 'You have reached the maximum number of saved addresses.',
   NOT_FOUND: 'We could not find that item.',
   INVALID_ID: 'That link is not valid.',

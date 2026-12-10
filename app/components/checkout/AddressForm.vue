@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import type { CreateAddressRequest } from '~/types/models'
+import { isValidPhone, normalizePhone } from '~/utils/phone'
 
 const props = withDefaults(
   defineProps<{
@@ -29,24 +30,13 @@ const errors = reactive({
   town: '',
 })
 
-function normalizePhone(value: string): string {
-  const compact = value.replace(/[\s()-]/g, '')
-
-  if (/^0\d{9}$/.test(compact)) {
-    return `+254${compact.slice(1)}`
-  }
-
-  return compact
-}
-
 function validateRecipient(): boolean {
   errors.recipient = recipient.value.trim() ? '' : 'Enter the recipient’s name.'
   return !errors.recipient
 }
 
 function validatePhone(): boolean {
-  const normalized = normalizePhone(phone.value)
-  errors.phone = /^\+[1-9]\d{7,14}$/.test(normalized)
+  errors.phone = isValidPhone(phone.value)
     ? ''
     : 'Use international format, for example +254712345678.'
   return !errors.phone

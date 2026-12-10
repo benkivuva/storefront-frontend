@@ -1,7 +1,9 @@
-import type { Order } from '~/types/models'
+import type { Order, Refund } from '~/types/models'
 import { formatMoney } from '~/utils/money'
 
 export type OrderStatus = Order['status']
+export type RefundStatus = Refund['status']
+export type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
 
 const orderStatusLabels: Record<OrderStatus, string> = {
   PENDING_PAYMENT: 'Pending payment',
@@ -13,8 +15,6 @@ const orderStatusLabels: Record<OrderStatus, string> = {
   REFUND_PENDING: 'Refund pending',
   REFUNDED: 'Refunded',
 }
-
-type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info'
 
 const orderStatusTones: Record<OrderStatus, BadgeTone> = {
   PENDING_PAYMENT: 'warning',
@@ -33,6 +33,28 @@ export function orderStatusLabel(status: OrderStatus): string {
 
 export function orderStatusTone(status: OrderStatus): BadgeTone {
   return orderStatusTones[status]
+}
+
+const refundStatusLabels: Record<RefundStatus, string> = {
+  REQUESTED: 'Refund requested',
+  PENDING: 'Refund pending',
+  SUCCEEDED: 'Refunded',
+  FAILED: 'Refund failed',
+}
+
+const refundStatusTones: Record<RefundStatus, BadgeTone> = {
+  REQUESTED: 'warning',
+  PENDING: 'warning',
+  SUCCEEDED: 'success',
+  FAILED: 'danger',
+}
+
+export function refundStatusLabel(status: RefundStatus): string {
+  return refundStatusLabels[status]
+}
+
+export function refundStatusTone(status: RefundStatus): BadgeTone {
+  return refundStatusTones[status]
 }
 
 export function includedVatNote(taxMinor: number, currency = 'KES'): string {
