@@ -3,6 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import type { ApiError } from '~/types/problem'
 import type { LoginResponse, RegisterResponse, User } from '~/types/models'
 import { toApiError } from '~/utils/problem'
+import { useIdempotencyRegistry } from '~/utils/idempotency-storage'
 
 type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'anonymous'
 type SessionEndedReason = 'expired' | 'reused' | null
@@ -117,6 +118,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout(): Promise<void> {
+    const userId = user.value?.id
+
     try {
       await useApi().request('/api/v1/auth/logout', { method: 'POST' })
     }
@@ -127,6 +130,15 @@ export const useAuthStore = defineStore('auth', () => {
       clearSession()
       sessionEndedReason.value = null
       lastError.value = null
+
+      if (userId) {
+        try {
+          await useIdempotencyRegistry().clearUser(userId)
+        }
+        catch {
+          // Pending keys are scoped and expire on their own; never block logout.
+        }
+      }
     }
   }
 
