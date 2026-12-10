@@ -73,6 +73,64 @@ export async function setMockPrice(
   }
 }
 
+export interface MockOrderSeed {
+  status?: string
+  items?: Array<{ product_id: string, quantity: number }>
+  payment?: Record<string, unknown>
+  refunds?: Array<Record<string, unknown>>
+  created_at?: string
+  payment_expires_at?: string
+  [key: string]: unknown
+}
+
+export interface MockOrder {
+  id: string
+  order_number: number
+  status: string
+  total_minor: number
+  [key: string]: unknown
+}
+
+export interface MockPaymentOutcome {
+  status?: string
+  initial_status?: string
+  after_polls?: number
+  failure_reason?: string
+  next_action?: { type: string, url?: string }
+}
+
+export async function seedMockOrder(
+  options: MockOrderSeed = {},
+): Promise<MockOrder> {
+  const response = await fetch(`${apiOrigin}/__e2e/order`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(options),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Mock API order seed failed with status ${response.status}`)
+  }
+
+  return response.json() as Promise<MockOrder>
+}
+
+export async function setMockPaymentOutcome(
+  outcome: MockPaymentOutcome,
+): Promise<void> {
+  const response = await fetch(`${apiOrigin}/__e2e/payment-outcome`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(outcome),
+  })
+
+  if (!response.ok) {
+    throw new Error(
+      `Mock API payment outcome failed with status ${response.status}`,
+    )
+  }
+}
+
 function problem(code: string, status: number, title: string) {
   return { type: 'about:blank', title, status, code }
 }

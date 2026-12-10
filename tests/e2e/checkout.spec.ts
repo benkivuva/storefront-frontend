@@ -59,7 +59,9 @@ test('places an order with the expected total and lands on the order page', asyn
     page.getByRole('heading', { level: 1, name: '#1001' }),
   ).toBeVisible()
   await expect(page.getByText('Pending payment')).toBeVisible()
-  await expect(page.getByText('KSh 3,308.00')).toBeVisible()
+  await expect(
+    page.locator('dd').filter({ hasText: 'KSh 3,308.00' }),
+  ).toBeVisible()
 
   // The cart is cleared and the header count returns to zero.
   await expect(
@@ -165,7 +167,9 @@ test('re-confirms after a price change and retries with a new key', async ({
   await page.getByRole('button', { name: 'Confirm new total' }).click()
 
   await expect(page).toHaveURL(/\/orders\//)
-  await expect(page.getByText('KSh 1,899.00')).toBeVisible()
+  await expect(
+    page.locator('dd').filter({ hasText: 'KSh 1,899.00' }),
+  ).toBeVisible()
 
   expect(keys).toHaveLength(2)
   expect(keys[0]).toMatch(uuidPattern)

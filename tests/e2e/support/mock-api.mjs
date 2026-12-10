@@ -295,6 +295,14 @@ const state = {
   nextOrderNumber: 1001,
   nextAddressNumber: 5001,
   idempotency: new Map(),
+  paymentIdempotency: new Map(),
+  payments: new Map(),
+  paymentOutcomes: [],
+  paymentCounter: 1,
+  refunds: new Map(),
+  nextRefundNumber: 6001,
+  nextSeedOrderId: 8_001,
+  nextSeedOrderNumber: 2_001,
   prices: new Map(initialPrices),
   outOfStock: new Set(),
   nextOrderId: 9_001,
@@ -319,6 +327,14 @@ function resetState(options = {}) {
   state.nextOrderNumber = 1001
   state.nextAddressNumber = 5_001
   state.idempotency = new Map()
+  state.paymentIdempotency = new Map()
+  state.payments = new Map()
+  state.paymentOutcomes = []
+  state.paymentCounter = 1
+  state.refunds = new Map()
+  state.nextRefundNumber = 6_001
+  state.nextSeedOrderId = 8_001
+  state.nextSeedOrderNumber = 2_001
   state.prices = new Map(initialPrices)
   state.outOfStock = new Set(options.out_of_stock ?? [])
   state.nextOrderId = 9_001
@@ -374,8 +390,8 @@ function cartPayload() {
   }
 }
 
-function buildOrder() {
-  const items = cartItems().map((item) => {
+function orderItemsFrom(lines) {
+  return lines.map((item) => {
     const product = catalog.find(entry => entry.id === item.product_id)
     const taxClass = product?.tax_class ?? 'STANDARD_16'
     const taxRateBp = taxClass === 'STANDARD_16' ? 1_600 : 0
@@ -396,19 +412,28 @@ function buildOrder() {
       line_gross_minor: gross,
     }
   })
+}
 
-  const subtotal = items.reduce((total, item) => total + item.line_gross_minor, 0)
-  const tax = items.reduce((total, item) => total + item.line_vat_minor, 0)
+function totalsFor(items) {
+  return {
+    subtotal: items.reduce((total, item) => total + item.line_gross_minor, 0),
+    tax: items.reduce((total, item) => total + item.line_vat_minor, 0),
+  }
+}
+
+function buildOrder() {
+  const items = orderItemsFrom(cartItems())
+  const totals = totalsFor(items)
   const now = new Date()
 
   const order = {
     id: `00000000-0000-4000-8000-${String(state.nextOrderId).padStart(12, '0')}`,
     order_number: state.nextOrderNumber,
     status: 'PENDING_PAYMENT',
-    subtotal_minor: subtotal,
-    tax_minor: tax,
+    subtotal_minor: totals.subtotal,
+    tax_minor: totals.tax,
     delivery_fee_minor: DELIVERY_FEE_MINOR,
-    total_minor: subtotal + DELIVERY_FEE_MINOR,
+    total_minor: totals.subtotal + DELIVERY_FEE_MINOR,
     currency: 'KES',
     items,
     payment_expires_at: new Date(now.getTime() + 30 * 60_000).toISOString(),
@@ -418,6 +443,180 @@ function buildOrder() {
   state.nextOrderId += 1
   state.nextOrderNumber += 1
   return order
+}
+
+const terminalPaymentStatuses = new Set([
+  'SUCCEEDED',
+  'FAILED',
+  'EXPIRED',
+  'ORPHANED',
+  'REFUNDED',
+])
+
+function paymentProvider(method) {
+  if (method === 'mpesa') return 'mpesa_daraja'
+  if (method === 'airtel_money') return 'paystack'
+  return 'mock'
+}
+
+function defaultPaymentNextAction(method, paymentId) {
+  return method === 'card'
+    ? { type: 'redirect', url: `https://pay.mock.test/checkout/${paymentId}` }
+    : { type: 'await_prompt' }
+}
+
+function createPaymentRecord(order, spec = {}) {
+  const method = spec.method ?? 'mpesa'
+  const status = spec.status ?? 'PENDING'
+  const paymentId = spec.payment_id
+    ?? `00000000-0000-4000-8000-${String(7_000 + state.paymentCounter++).padStart(12, '0')}`
+  const now = new Date().toISOString()
+  const terminal = terminalPaymentStatuses.has(status)
+
+  const payment = {
+    payment_id: paymentId,
+    order_id: order.id,
+    provider: spec.provider ?? paymentProvider(method),
+    provider_reference: spec.provider_reference ?? `MOCK-${paymentId.slice(-4)}`,
+    method,
+    status,
+    amount_minor: spec.amount_minor ?? order.total_minor,
+    currency: spec.currency ?? order.currency,
+    ...(spec.failure_reason ? { failure_reason: String(spec.failure_reason) } : {}),
+    created_at: spec.created_at ?? now,
+    updated_at: spec.updated_at ?? now,
+    next_action: spec.next_action
+      ?? (terminal ? { type: 'none' } : defaultPaymentNextAction(method, paymentId)),
+    _after_polls: spec.after_polls ?? 1,
+    _outcome: spec.outcome ?? (terminal ? status : 'SUCCEEDED'),
+    _poll_count: 0,
+  }
+
+  state.payments.set(order.id, payment)
+  return payment
+}
+
+function createRefundRecord(order, payment, spec = {}) {
+  const now = new Date().toISOString()
+  const refundId = spec.refund_id
+    ?? `00000000-0000-4000-8000-${String(state.nextRefundNumber++).padStart(12, '0')}`
+
+  return {
+    refund_id: refundId,
+    payment_id: spec.payment_id
+      ?? payment?.payment_id
+      ?? '00000000-0000-4000-8000-000000007000',
+    order_id: order.id,
+    amount_minor: Math.trunc(Number(spec.amount_minor ?? order.total_minor)),
+    currency: spec.currency ?? order.currency,
+    status: spec.status ?? 'PENDING',
+    provider_reference: spec.provider_reference ?? `REF-${refundId.slice(-4)}`,
+    ...(spec.reason ? { reason: String(spec.reason) } : {}),
+    ...(spec.failure_reason
+      ? { failure_reason: String(spec.failure_reason) }
+      : {}),
+    created_at: spec.created_at ?? now,
+    updated_at: spec.updated_at ?? now,
+  }
+}
+
+function createSeedOrder(options = {}) {
+  const requestedLines = Array.isArray(options.items) && options.items.length > 0
+    ? options.items
+    : [{ product_id: catalog[0].id, quantity: 1 }]
+
+  const lines = requestedLines.flatMap((line) => {
+    const product = catalog.find(entry => entry.id === line.product_id)
+    if (!product) return []
+
+    const quantity = Math.min(
+      Math.max(1, Math.trunc(Number(line.quantity ?? 1))),
+      100,
+    )
+    const unitPrice = productPrice(product)
+
+    return [{
+      product_id: product.id,
+      product_name: product.name,
+      sku: product.sku,
+      quantity,
+      unit_price_minor: unitPrice,
+      subtotal_minor: unitPrice * quantity,
+      currency: 'KES',
+    }]
+  })
+
+  const items = orderItemsFrom(lines)
+  const totals = totalsFor(items)
+  const now = new Date()
+  const order = {
+    id: options.id
+      ?? `00000000-0000-4000-8000-${String(state.nextSeedOrderId++).padStart(12, '0')}`,
+    order_number: options.order_number ?? state.nextSeedOrderNumber++,
+    status: options.status ?? 'PENDING_PAYMENT',
+    subtotal_minor: options.subtotal_minor ?? totals.subtotal,
+    tax_minor: options.tax_minor ?? totals.tax,
+    delivery_fee_minor: options.delivery_fee_minor ?? DELIVERY_FEE_MINOR,
+    total_minor: options.total_minor
+      ?? totals.subtotal + (options.delivery_fee_minor ?? DELIVERY_FEE_MINOR),
+    currency: 'KES',
+    items,
+    payment_expires_at: options.payment_expires_at
+      ?? new Date(now.getTime() + 30 * 60_000).toISOString(),
+    created_at: options.created_at ?? now.toISOString(),
+  }
+
+  state.orders = [order, ...state.orders]
+
+  const payment = options.payment
+    ? createPaymentRecord(order, options.payment)
+    : null
+
+  if (Array.isArray(options.refunds)) {
+    state.refunds.set(
+      order.id,
+      options.refunds.map(refund => createRefundRecord(order, payment, refund)),
+    )
+  }
+
+  return order
+}
+
+function serializePayment(payment) {
+  return {
+    payment_id: payment.payment_id,
+    order_id: payment.order_id,
+    provider: payment.provider,
+    ...(payment.provider_reference
+      ? { provider_reference: payment.provider_reference }
+      : {}),
+    method: payment.method,
+    status: payment.status,
+    amount_minor: payment.amount_minor,
+    currency: payment.currency,
+    ...(payment.failure_reason
+      ? { failure_reason: payment.failure_reason }
+      : {}),
+    created_at: payment.created_at,
+    updated_at: payment.updated_at,
+    next_action: payment.next_action,
+  }
+}
+
+function applyPaymentOutcome(payment) {
+  const order = state.orders.find(entry => entry.id === payment.order_id)
+
+  payment.status = payment._outcome
+  payment.updated_at = new Date().toISOString()
+  payment.next_action = { type: 'none' }
+
+  if (payment.status === 'SUCCEEDED' && order?.status === 'PENDING_PAYMENT') {
+    order.status = 'PAID'
+  }
+
+  if (payment.status === 'REFUNDED' && order) {
+    order.status = 'REFUNDED'
+  }
 }
 
 function readJson(request) {
@@ -506,6 +705,20 @@ const server = createServer(async (request, response) => {
     }
 
     state.prices.set(productId, Math.trunc(Number(body.price_minor)))
+    sendJson(response, 200, { ok: true }, origin)
+    return
+  }
+
+  if (url.pathname === '/__e2e/order' && request.method === 'POST') {
+    const body = await readJson(request).catch(() => ({}))
+    const order = createSeedOrder(body)
+    sendJson(response, 201, order, origin)
+    return
+  }
+
+  if (url.pathname === '/__e2e/payment-outcome' && request.method === 'POST') {
+    const body = await readJson(request).catch(() => ({}))
+    state.paymentOutcomes.push(body)
     sendJson(response, 200, { ok: true }, origin)
     return
   }
@@ -877,6 +1090,279 @@ const server = createServer(async (request, response) => {
     }
 
     sendJson(response, 200, { orders: state.orders }, origin)
+    return
+  }
+
+  const paymentStatusMatch = url.pathname.match(
+    /^\/api\/v1\/orders\/([^/]+)\/payments\/status$/,
+  )
+
+  if (paymentStatusMatch && request.method === 'GET') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_payment_unauthorized',
+      )
+      return
+    }
+
+    const order = state.orders.find(entry => entry.id === paymentStatusMatch[1])
+
+    if (!order) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Order not found',
+        origin,
+        'req_payment_order',
+      )
+      return
+    }
+
+    const payment = state.payments.get(order.id)
+
+    if (!payment) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Payment not found',
+        origin,
+        'req_payment_missing',
+      )
+      return
+    }
+
+    if (payment.status === 'INITIATED' || payment.status === 'PENDING') {
+      payment._poll_count += 1
+
+      if (payment._poll_count >= payment._after_polls) {
+        applyPaymentOutcome(payment)
+      }
+    }
+
+    sendJson(response, 200, serializePayment(payment), origin)
+    return
+  }
+
+  const paymentMatch = url.pathname.match(
+    /^\/api\/v1\/orders\/([^/]+)\/payments$/,
+  )
+
+  if (paymentMatch && request.method === 'POST') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_payment_unauthorized',
+      )
+      return
+    }
+
+    const key = request.headers['idempotency-key']
+
+    if (!key) {
+      sendProblem(
+        response,
+        400,
+        'IDEMPOTENCY_KEY_REQUIRED',
+        'Idempotency key required',
+        origin,
+        'req_payment_key',
+      )
+      return
+    }
+
+    const body = await readJson(request).catch(() => null)
+    const order = state.orders.find(entry => entry.id === paymentMatch[1])
+
+    if (!order) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Order not found',
+        origin,
+        'req_payment_order',
+      )
+      return
+    }
+
+    const methods = ['card', 'mpesa', 'airtel_money']
+    const method = body?.method
+    const phone = String(body?.phone ?? '').trim()
+
+    if (
+      !methods.includes(method)
+      || (method !== 'card' && !/^\+[1-9]\d{7,14}$/.test(phone))
+    ) {
+      sendProblem(
+        response,
+        422,
+        'VALIDATION_FAILED',
+        'Invalid payment request',
+        origin,
+        'req_payment_invalid',
+      )
+      return
+    }
+
+    const fingerprint = JSON.stringify({
+      order_id: order.id,
+      method,
+      phone: method === 'card' ? '' : phone,
+    })
+    const replay = state.paymentIdempotency.get(key)
+
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) {
+        sendProblem(
+          response,
+          422,
+          'IDEMPOTENCY_MISMATCH',
+          'Idempotency key reused with a different request',
+          origin,
+          'req_payment_mismatch',
+        )
+        return
+      }
+
+      sendJson(response, 202, replay.response, origin, {
+        'idempotency-replayed': 'true',
+      })
+      return
+    }
+
+    if (order.status !== 'PENDING_PAYMENT') {
+      sendProblem(
+        response,
+        409,
+        'ORDER_NOT_PAYABLE',
+        'This order can no longer be paid',
+        origin,
+        'req_payment_not_payable',
+      )
+      return
+    }
+
+    const outcome = state.paymentOutcomes.shift() ?? {}
+    const payment = createPaymentRecord(order, {
+      method,
+      status: outcome.initial_status ?? 'INITIATED',
+      after_polls: outcome.after_polls ?? 1,
+      outcome: outcome.status ?? 'SUCCEEDED',
+      ...(outcome.failure_reason
+        ? { failure_reason: outcome.failure_reason }
+        : {}),
+      ...(outcome.next_action ? { next_action: outcome.next_action } : {}),
+    })
+
+    const responseBody = {
+      payment_id: payment.payment_id,
+      provider: payment.provider,
+      provider_reference: payment.provider_reference,
+      status: 'PENDING',
+      next_action: payment.next_action,
+    }
+
+    state.paymentIdempotency.set(key, { fingerprint, response: responseBody })
+    sendJson(response, 202, responseBody, origin)
+    return
+  }
+
+  const cancelMatch = url.pathname.match(
+    /^\/api\/v1\/orders\/([^/]+)\/cancel$/,
+  )
+
+  if (cancelMatch && request.method === 'POST') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_cancel_unauthorized',
+      )
+      return
+    }
+
+    const order = state.orders.find(entry => entry.id === cancelMatch[1])
+
+    if (!order) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Order not found',
+        origin,
+        'req_cancel_missing',
+      )
+      return
+    }
+
+    if (order.status !== 'PENDING_PAYMENT') {
+      sendProblem(
+        response,
+        409,
+        'ORDER_NOT_CANCELLABLE',
+        'This order can no longer be cancelled',
+        origin,
+        'req_cancel_conflict',
+      )
+      return
+    }
+
+    order.status = 'CANCELLED'
+    sendJson(response, 200, order, origin)
+    return
+  }
+
+  const refundsMatch = url.pathname.match(
+    /^\/api\/v1\/orders\/([^/]+)\/refunds$/,
+  )
+
+  if (refundsMatch && request.method === 'GET') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_refunds_unauthorized',
+      )
+      return
+    }
+
+    const order = state.orders.find(entry => entry.id === refundsMatch[1])
+
+    if (!order) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Order not found',
+        origin,
+        'req_refunds_missing',
+      )
+      return
+    }
+
+    sendJson(
+      response,
+      200,
+      { refunds: state.refunds.get(order.id) ?? [] },
+      origin,
+    )
     return
   }
 

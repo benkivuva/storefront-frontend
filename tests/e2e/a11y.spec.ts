@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { mockApi } from './support/api'
+import { mockApi, seedMockOrder } from './support/api'
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
@@ -123,6 +123,42 @@ test('checkout page has no detectable accessibility violations', async ({
 
   await expect(
     page.getByRole('button', { name: 'Place order' }),
+  ).toBeVisible()
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
+
+test('orders list has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page, { session: true })
+  await page.goto('/orders')
+
+  await expect(page.getByText('No orders yet')).toBeVisible()
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
+
+test('order detail with payment methods has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page, { session: true })
+  const order = await seedMockOrder({
+    items: [{ product_id: '00000000-0000-4000-8000-000000000001', quantity: 1 }],
+  })
+  await page.goto(`/orders/${order.id}`)
+
+  await page.getByRole('radio', { name: /M-Pesa/i }).check()
+  await expect(
+    page.getByLabel('Mobile money phone number'),
   ).toBeVisible()
 
   const results = await new AxeBuilder({ page })
