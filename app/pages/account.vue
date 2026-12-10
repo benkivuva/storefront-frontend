@@ -125,6 +125,12 @@ async function signOut() {
       </dl>
 
       <div class="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <NuxtLink
+          to="/orders"
+          class="link self-start py-2 text-sm"
+        >
+          View orders
+        </NuxtLink>
         <BaseButton
           variant="secondary"
           :loading="signingOut"

@@ -31,6 +31,13 @@ const cartLabel = computed(() => {
         >
           Products
         </NuxtLink>
+        <NuxtLink
+          v-if="auth.isAuthenticated"
+          to="/orders"
+          class="inline-flex h-11 items-center rounded-md px-3 text-sm font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-canvas-subtle hover:text-ink"
+        >
+          Orders
+        </NuxtLink>
       </nav>
 
       <div class="ms-auto flex items-center gap-2">
