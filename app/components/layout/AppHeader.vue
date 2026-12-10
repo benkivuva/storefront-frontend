@@ -1,5 +1,11 @@
 <script setup lang="ts">
 const auth = useAuthStore()
+const cart = useCartStore()
+
+const cartLabel = computed(() => {
+  if (cart.itemCount === 0) return 'Cart'
+  return `Cart, ${cart.itemCount} ${cart.itemCount === 1 ? 'item' : 'items'}`
+})
 </script>
 
 <template>
@@ -28,6 +34,27 @@ const auth = useAuthStore()
       </nav>
 
       <div class="ms-auto flex items-center gap-2">
+        <NuxtLink
+          to="/cart"
+          class="inline-flex h-11 items-center gap-2 rounded-md px-3 text-sm font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-canvas-subtle hover:text-ink"
+          :aria-label="cartLabel"
+        >
+          <span class="relative inline-flex">
+            <BaseIcon
+              name="cart"
+              :size="18"
+            />
+            <span
+              v-if="cart.itemCount > 0"
+              class="absolute -end-2 -top-2 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-2xs font-medium leading-none text-on-primary"
+              aria-hidden="true"
+            >
+              {{ cart.itemCount > 99 ? '99+' : cart.itemCount }}
+            </span>
+          </span>
+          <span class="hidden sm:inline">Cart</span>
+        </NuxtLink>
+
         <NuxtLink
           v-if="auth.isAuthenticated"
           to="/account"

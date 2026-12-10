@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import type { Product } from '~/types/models'
+import type { ApiError } from '~/types/problem'
 import { asApiError } from '~/utils/problem'
 import {
   applyCatalogFilters,
@@ -50,6 +52,65 @@ if (
     fatal: true,
   })
 }
+
+const auth = useAuthStore()
+const cart = useCartStore()
+
+const adding = ref(false)
+const added = ref(false)
+const addError = shallowRef<ApiError | null>(null)
+const addPending = computed(() =>
+  product.value ? cart.isPending(product.value.id) : false,
+)
+
+async function addProduct(target: Product, quantity = 1) {
+  adding.value = true
+  added.value = false
+  addError.value = null
+
+  try {
+    await cart.add(target, quantity)
+    added.value = true
+  }
+  catch (caught) {
+    addError.value = asApiError(caught)
+  }
+  finally {
+    adding.value = false
+  }
+}
+
+async function handleAddToCart() {
+  const target = product.value
+  if (!target || adding.value || addPending.value) return
+
+  if (!auth.isAuthenticated) {
+    cart.setPendingAdd({ product: target, quantity: 1 })
+    await navigateTo({
+      path: '/login',
+      query: { redirect: route.fullPath },
+    })
+    return
+  }
+
+  await addProduct(target, 1)
+}
+
+// A guest who added to cart is sent to sign in and returned here. Finish the
+// add once the restored session is available.
+watch(
+  [() => auth.isAuthenticated, () => product.value?.id],
+  async ([authenticated]) => {
+    if (!authenticated) return
+
+    const intent = cart.pendingAdd
+    if (!intent || intent.product.id !== product.value?.id) return
+
+    cart.clearPendingAdd()
+    await addProduct(intent.product, intent.quantity)
+  },
+  { immediate: true },
+)
 
 const categories = computed(() => categoriesRequest.data.value ?? [])
 const category = computed(() =>
@@ -221,9 +282,39 @@ useHead({
           </p>
 
           <div class="mt-8 border-t border-line pt-6">
+            <BaseButton
+              block
+              size="lg"
+              :loading="adding || addPending"
+              @click="handleAddToCart"
+            >
+              Add to cart
+            </BaseButton>
+
+            <p
+              v-if="added"
+              role="status"
+              class="mt-3 text-sm text-ink-muted"
+            >
+              Added to cart.
+              <NuxtLink
+                to="/cart"
+                class="link"
+              >View cart</NuxtLink>
+            </p>
+
+            <BaseAlert
+              v-if="addError"
+              tone="danger"
+              title="Could not add this item"
+              class="mt-3"
+            >
+              {{ problem.message(addError) }}
+            </BaseAlert>
+
             <NuxtLink
               to="/products"
-              class="inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-hover"
+              class="mt-4 inline-flex h-10 items-center gap-2 rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-hover"
             >
               Browse more products
               <BaseIcon
