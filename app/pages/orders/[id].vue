@@ -392,7 +392,7 @@ onMounted(load)
           :loading="cancelling"
           @click="cancelOrder"
         >
-          Cancel order
+          Yes, cancel order
         </BaseButton>
       </div>
     </BaseDialog>
