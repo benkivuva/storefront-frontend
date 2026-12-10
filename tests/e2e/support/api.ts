@@ -20,10 +20,57 @@ const corsHeaders = {
 
 type LoginMode = 'success' | 'invalid' | 'rate-limited'
 
+export interface MockCartSeed {
+  product_id: string
+  quantity: number
+}
+
+export interface MockStateOptions {
+  /** Cart lines to seed before the test starts. */
+  cart?: MockCartSeed[]
+  /** Replaces the default saved address; pass `[]` to start with none. */
+  addresses?: Array<Record<string, unknown>>
+  /** Price overrides keyed by product ID, in minor units. */
+  prices?: Record<string, number>
+  /** Product IDs the mock treats as out of stock. */
+  out_of_stock?: string[]
+}
+
 interface MockApiOptions {
   login?: LoginMode
   /** Start the page load with a valid refresh cookie. */
   session?: boolean
+  /** Reset cart, address, order, and idempotency state for this test. */
+  state?: MockStateOptions
+}
+
+export async function resetMockApi(
+  options: MockStateOptions = {},
+): Promise<void> {
+  const response = await fetch(`${apiOrigin}/__e2e/reset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(options),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Mock API reset failed with status ${response.status}`)
+  }
+}
+
+export async function setMockPrice(
+  productId: string,
+  priceMinor: number,
+): Promise<void> {
+  const response = await fetch(`${apiOrigin}/__e2e/price`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ product_id: productId, price_minor: priceMinor }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Mock API price change failed with status ${response.status}`)
+  }
 }
 
 function problem(code: string, status: number, title: string) {
@@ -33,6 +80,8 @@ function problem(code: string, status: number, title: string) {
 export async function mockApi(page: Page, options: MockApiOptions = {}) {
   const loginMode = options.login ?? 'success'
   let refreshValid = options.session ?? false
+
+  await resetMockApi(options.state)
 
   await page.route(`${apiOrigin}/api/v1/auth/**`, async (route) => {
     const request = route.request()

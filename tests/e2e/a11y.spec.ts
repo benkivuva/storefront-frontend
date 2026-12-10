@@ -84,3 +84,50 @@ test('search suggestions have no detectable accessibility violations', async ({
 
   expect(results.violations).toEqual([])
 })
+
+test('cart page has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page, {
+    session: true,
+    state: {
+      cart: [
+        { product_id: '00000000-0000-4000-8000-000000000001', quantity: 2 },
+        { product_id: '00000000-0000-4000-8000-000000000003', quantity: 3 },
+      ],
+    },
+  })
+  await page.goto('/cart')
+
+  await expect(page.getByText('5 items')).toBeVisible()
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})
+
+test('checkout page has no detectable accessibility violations', async ({
+  page,
+}) => {
+  await mockApi(page, {
+    session: true,
+    state: {
+      cart: [
+        { product_id: '00000000-0000-4000-8000-000000000001', quantity: 1 },
+      ],
+    },
+  })
+  await page.goto('/checkout')
+
+  await expect(
+    page.getByRole('button', { name: 'Place order' }),
+  ).toBeVisible()
+
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa'])
+    .analyze()
+
+  expect(results.violations).toEqual([])
+})

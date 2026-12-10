@@ -155,7 +155,8 @@ function corsHeaders(origin) {
   return {
     'access-control-allow-origin': allowedOrigin,
     'access-control-allow-credentials': 'true',
-    'access-control-allow-headers': 'content-type, authorization, accept',
+    'access-control-allow-headers':
+      'content-type, authorization, accept, idempotency-key',
     'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'vary': 'Origin',
   }
@@ -268,7 +269,193 @@ function listProducts(searchParams) {
   }
 }
 
-const server = createServer((request, response) => {
+const DELIVERY_FEE_MINOR = 50_000
+
+const seedAddresses = [
+  {
+    id: '00000000-0000-4000-8000-000000005000',
+    recipient: 'Demo Shopper',
+    phone: '+254712345678',
+    line1: '12 Market Street',
+    line2: 'Apartment 4B',
+    town: 'Nairobi',
+    county: 'Nairobi',
+    created_at: '2026-01-02T09:00:00.000Z',
+  },
+]
+
+const initialPrices = new Map(
+  catalog.map(product => [product.id, product.price_minor]),
+)
+
+const state = {
+  cartLines: new Map(),
+  addresses: [],
+  orders: [],
+  nextOrderNumber: 1001,
+  nextAddressNumber: 5001,
+  idempotency: new Map(),
+  prices: new Map(initialPrices),
+  outOfStock: new Set(),
+  nextOrderId: 9_001,
+}
+
+function resetState(options = {}) {
+  state.cartLines = new Map()
+  state.addresses = (Array.isArray(options.addresses)
+    ? options.addresses
+    : seedAddresses
+  ).map((address, index) => ({
+    id: address.id ?? `00000000-0000-4000-8000-${String(5_000 + index).padStart(12, '0')}`,
+    recipient: String(address.recipient ?? 'Demo Shopper'),
+    phone: String(address.phone ?? '+254712345678'),
+    line1: String(address.line1 ?? '12 Market Street'),
+    ...(address.line2 ? { line2: String(address.line2) } : {}),
+    town: String(address.town ?? 'Nairobi'),
+    ...(address.county ? { county: String(address.county) } : {}),
+    created_at: address.created_at ?? '2026-01-02T09:00:00.000Z',
+  }))
+  state.orders = []
+  state.nextOrderNumber = 1001
+  state.nextAddressNumber = 5_001
+  state.idempotency = new Map()
+  state.prices = new Map(initialPrices)
+  state.outOfStock = new Set(options.out_of_stock ?? [])
+  state.nextOrderId = 9_001
+
+  for (const [id, price] of Object.entries(options.prices ?? {})) {
+    if (!initialPrices.has(id)) continue
+    const value = Math.trunc(Number(price))
+    if (Number.isInteger(value)) state.prices.set(id, value)
+  }
+
+  for (const entry of options.cart ?? []) {
+    if (!entry || !initialPrices.has(entry.product_id)) continue
+    const quantity = Math.trunc(Number(entry.quantity ?? 1))
+    if (!Number.isInteger(quantity) || quantity < 1) continue
+    state.cartLines.set(entry.product_id, Math.min(quantity, 100))
+  }
+}
+
+function productPrice(product) {
+  return state.prices.get(product.id) ?? product.price_minor
+}
+
+function cartItems() {
+  const items = []
+
+  for (const [productId, quantity] of state.cartLines) {
+    const product = catalog.find(item => item.id === productId)
+    if (!product) continue
+
+    const unitPrice = productPrice(product)
+    items.push({
+      product_id: product.id,
+      product_name: product.name,
+      sku: product.sku,
+      quantity,
+      unit_price_minor: unitPrice,
+      subtotal_minor: unitPrice * quantity,
+      currency: 'KES',
+    })
+  }
+
+  return items
+}
+
+function cartPayload() {
+  const items = cartItems()
+
+  return {
+    cart_id: '00000000-0000-4000-8000-000000000900',
+    items,
+    total_minor: items.reduce((total, item) => total + item.subtotal_minor, 0),
+    currency: 'KES',
+  }
+}
+
+function buildOrder() {
+  const items = cartItems().map((item) => {
+    const product = catalog.find(entry => entry.id === item.product_id)
+    const taxClass = product?.tax_class ?? 'STANDARD_16'
+    const taxRateBp = taxClass === 'STANDARD_16' ? 1_600 : 0
+    const gross = item.subtotal_minor
+    const vat = taxRateBp
+      ? Math.round((gross * taxRateBp) / (10_000 + taxRateBp))
+      : 0
+
+    return {
+      product_id: item.product_id,
+      sku: item.sku,
+      product_name: item.product_name,
+      quantity: item.quantity,
+      unit_price_minor: item.unit_price_minor,
+      tax_class: taxClass,
+      tax_rate_bp: taxRateBp,
+      line_vat_minor: vat,
+      line_gross_minor: gross,
+    }
+  })
+
+  const subtotal = items.reduce((total, item) => total + item.line_gross_minor, 0)
+  const tax = items.reduce((total, item) => total + item.line_vat_minor, 0)
+  const now = new Date()
+
+  const order = {
+    id: `00000000-0000-4000-8000-${String(state.nextOrderId).padStart(12, '0')}`,
+    order_number: state.nextOrderNumber,
+    status: 'PENDING_PAYMENT',
+    subtotal_minor: subtotal,
+    tax_minor: tax,
+    delivery_fee_minor: DELIVERY_FEE_MINOR,
+    total_minor: subtotal + DELIVERY_FEE_MINOR,
+    currency: 'KES',
+    items,
+    payment_expires_at: new Date(now.getTime() + 30 * 60_000).toISOString(),
+    created_at: now.toISOString(),
+  }
+
+  state.nextOrderId += 1
+  state.nextOrderNumber += 1
+  return order
+}
+
+function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let raw = ''
+
+    request.on('data', (chunk) => {
+      raw += chunk
+    })
+    request.on('end', () => {
+      if (!raw) {
+        resolve({})
+        return
+      }
+
+      try {
+        resolve(JSON.parse(raw))
+      }
+      catch (error) {
+        reject(error)
+      }
+    })
+    request.on('error', reject)
+  })
+}
+
+function sendNoContent(response, origin) {
+  response.writeHead(204, corsHeaders(origin))
+  response.end()
+}
+
+function isAuthorized(request) {
+  return Boolean(request.headers.authorization?.startsWith('Bearer '))
+}
+
+resetState()
+
+const server = createServer(async (request, response) => {
   const origin = request.headers.origin
   const url = new URL(request.url ?? '/', `http://localhost:${port}`)
 
@@ -292,6 +479,437 @@ const server = createServer((request, response) => {
       origin,
       'req_e2e_refresh',
     )
+    return
+  }
+
+  if (url.pathname === '/__e2e/reset' && request.method === 'POST') {
+    const body = await readJson(request).catch(() => ({}))
+    resetState(body)
+    sendJson(response, 200, { ok: true }, origin)
+    return
+  }
+
+  if (url.pathname === '/__e2e/price' && request.method === 'POST') {
+    const body = await readJson(request).catch(() => ({}))
+    const productId = String(body.product_id ?? '')
+
+    if (!initialPrices.has(productId)) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Product not found',
+        origin,
+        'req_e2e_price',
+      )
+      return
+    }
+
+    state.prices.set(productId, Math.trunc(Number(body.price_minor)))
+    sendJson(response, 200, { ok: true }, origin)
+    return
+  }
+
+  if (url.pathname === '/api/v1/cart' && request.method === 'GET') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_cart_unauthorized',
+      )
+      return
+    }
+
+    sendJson(response, 200, cartPayload(), origin)
+    return
+  }
+
+  if (url.pathname === '/api/v1/cart/items' && request.method === 'POST') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_cart_unauthorized',
+      )
+      return
+    }
+
+    const body = await readJson(request).catch(() => null)
+    const product = body
+      ? catalog.find(item => item.id === body.product_id)
+      : undefined
+    const quantity = Math.trunc(Number(body?.quantity))
+
+    if (!product) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Product not found',
+        origin,
+        'req_cart_missing',
+      )
+      return
+    }
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      sendProblem(
+        response,
+        400,
+        'INVALID_QUANTITY',
+        'Invalid quantity',
+        origin,
+        'req_cart_invalid',
+      )
+      return
+    }
+
+    const current = state.cartLines.get(product.id) ?? 0
+
+    if (current + quantity > 100) {
+      sendProblem(
+        response,
+        400,
+        'QUANTITY_LIMIT_EXCEEDED',
+        'Quantity limit exceeded',
+        origin,
+        'req_cart_limit',
+      )
+      return
+    }
+
+    state.cartLines.set(product.id, current + quantity)
+    sendNoContent(response, origin)
+    return
+  }
+
+  const cartItemMatch = url.pathname.match(/^\/api\/v1\/cart\/items\/([^/]+)$/)
+
+  if (cartItemMatch) {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_cart_unauthorized',
+      )
+      return
+    }
+
+    const productId = cartItemMatch[1]
+
+    if (request.method === 'PATCH') {
+      const body = await readJson(request).catch(() => null)
+      const quantity = Math.trunc(Number(body?.quantity))
+
+      if (!state.cartLines.has(productId)) {
+        sendProblem(
+          response,
+          404,
+          'NOT_FOUND',
+          'Cart item not found',
+          origin,
+          'req_cart_missing',
+        )
+        return
+      }
+
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+        sendProblem(
+          response,
+          400,
+          'INVALID_QUANTITY',
+          'Invalid quantity',
+          origin,
+          'req_cart_invalid',
+        )
+        return
+      }
+
+      state.cartLines.set(productId, quantity)
+      sendNoContent(response, origin)
+      return
+    }
+
+    if (request.method === 'DELETE') {
+      if (!state.cartLines.has(productId)) {
+        sendProblem(
+          response,
+          404,
+          'NOT_FOUND',
+          'Cart item not found',
+          origin,
+          'req_cart_missing',
+        )
+        return
+      }
+
+      state.cartLines.delete(productId)
+      sendNoContent(response, origin)
+      return
+    }
+  }
+
+  if (url.pathname === '/api/v1/me/addresses') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_addresses_unauthorized',
+      )
+      return
+    }
+
+    if (request.method === 'GET') {
+      sendJson(response, 200, { addresses: state.addresses }, origin)
+      return
+    }
+
+    if (request.method === 'POST') {
+      const body = await readJson(request).catch(() => null)
+      const required = ['recipient', 'phone', 'line1', 'town']
+
+      if (
+        !body
+        || required.some(field => !String(body[field] ?? '').trim())
+        || !/^\+[1-9]\d{7,14}$/.test(String(body.phone))
+      ) {
+        sendProblem(
+          response,
+          400,
+          'VALIDATION_FAILED',
+          'Invalid address',
+          origin,
+          'req_address_invalid',
+        )
+        return
+      }
+
+      if (state.addresses.length >= 10) {
+        sendProblem(
+          response,
+          409,
+          'ADDRESS_LIMIT',
+          'Address limit reached',
+          origin,
+          'req_address_limit',
+        )
+        return
+      }
+
+      const address = {
+        id: `00000000-0000-4000-8000-${String(state.nextAddressNumber).padStart(12, '0')}`,
+        recipient: String(body.recipient).trim(),
+        phone: String(body.phone),
+        line1: String(body.line1).trim(),
+        ...(body.line2 ? { line2: String(body.line2).trim() } : {}),
+        town: String(body.town).trim(),
+        ...(body.county ? { county: String(body.county).trim() } : {}),
+        created_at: new Date().toISOString(),
+      }
+
+      state.nextAddressNumber += 1
+      state.addresses.push(address)
+      sendJson(response, 201, address, origin)
+      return
+    }
+  }
+
+  if (url.pathname === '/api/v1/checkout' && request.method === 'POST') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_checkout_unauthorized',
+      )
+      return
+    }
+
+    const key = request.headers['idempotency-key']
+
+    if (!key) {
+      sendProblem(
+        response,
+        400,
+        'IDEMPOTENCY_KEY_REQUIRED',
+        'Idempotency key required',
+        origin,
+        'req_checkout_key',
+      )
+      return
+    }
+
+    const body = await readJson(request).catch(() => null)
+
+    if (!body) {
+      sendProblem(
+        response,
+        400,
+        'VALIDATION_FAILED',
+        'Invalid request body',
+        origin,
+        'req_checkout_invalid',
+      )
+      return
+    }
+
+    const fingerprint = JSON.stringify({
+      address_id: body.address_id,
+      expected_total_minor: body.expected_total_minor,
+    })
+    const replay = state.idempotency.get(key)
+
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) {
+        sendProblem(
+          response,
+          409,
+          'IDEMPOTENCY_MISMATCH',
+          'Idempotency key reused with a different request',
+          origin,
+          'req_checkout_mismatch',
+        )
+        return
+      }
+
+      sendJson(response, 201, replay.order, origin, {
+        'idempotency-replayed': 'true',
+      })
+      return
+    }
+
+    if (!state.addresses.some(address => address.id === body.address_id)) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Address not found',
+        origin,
+        'req_checkout_address',
+      )
+      return
+    }
+
+    const items = cartItems()
+
+    if (items.length === 0) {
+      sendProblem(
+        response,
+        409,
+        'EMPTY_CART',
+        'The cart is empty',
+        origin,
+        'req_checkout_empty',
+      )
+      return
+    }
+
+    const subtotal = items.reduce(
+      (total, item) => total + item.subtotal_minor,
+      0,
+    )
+
+    if (
+      Math.trunc(Number(body.expected_total_minor))
+      !== subtotal + DELIVERY_FEE_MINOR
+    ) {
+      sendProblem(
+        response,
+        409,
+        'PRICE_CHANGED',
+        'Prices changed',
+        origin,
+        'req_checkout_price',
+      )
+      return
+    }
+
+    const unavailable = items.some((item) => {
+      const product = catalog.find(entry => entry.id === item.product_id)
+      return !product?.stock || state.outOfStock.has(item.product_id)
+    })
+
+    if (unavailable) {
+      sendProblem(
+        response,
+        409,
+        'INSUFFICIENT_STOCK',
+        'Insufficient stock',
+        origin,
+        'req_checkout_stock',
+      )
+      return
+    }
+
+    const order = buildOrder()
+    state.idempotency.set(key, { fingerprint, order })
+    state.orders = [order, ...state.orders]
+    state.cartLines = new Map()
+    sendJson(response, 201, order, origin)
+    return
+  }
+
+  if (url.pathname === '/api/v1/orders' && request.method === 'GET') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_orders_unauthorized',
+      )
+      return
+    }
+
+    sendJson(response, 200, { orders: state.orders }, origin)
+    return
+  }
+
+  const orderMatch = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)$/)
+
+  if (orderMatch && request.method === 'GET') {
+    if (!isAuthorized(request)) {
+      sendProblem(
+        response,
+        401,
+        'TOKEN_EXPIRED',
+        'Session expired',
+        origin,
+        'req_orders_unauthorized',
+      )
+      return
+    }
+
+    const order = state.orders.find(entry => entry.id === orderMatch[1])
+
+    if (!order) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Order not found',
+        origin,
+        'req_order_missing',
+      )
+      return
+    }
+
+    sendJson(response, 200, order, origin)
     return
   }
 
