@@ -7,15 +7,25 @@ the Go API, and no Nitro backend-for-frontend.
 
 - Node 22 (`.node-version`)
 - pnpm via Corepack (`corepack enable`)
+- Docker and Go 1.22+ for the local backend stack
 - The Go API running at `http://localhost:8080`
 
 ## Setup
 
+Start the backend from this repository, then the storefront:
+
 ```bash
+scripts/local-stack.sh up
 cp .env.example .env
 corepack pnpm install
 corepack pnpm dev
 ```
+
+`scripts/local-stack.sh` delegates to the sibling `../storefront-backend`
+repository and fails with a clear message when Docker, Go, or the backend
+checkout is missing. Set `STOREFRONT_BACKEND_DIR` when the backend lives
+elsewhere. The backend stack seeds the catalog and demo fixtures, so no manual
+database steps are needed.
 
 The app runs at `http://localhost:3000`. Local CORS on the API allows exactly
 `http://localhost:3000` and `http://localhost:5173`.
@@ -39,6 +49,7 @@ backend runbook lives in `frontend-handover.md`.
 | `pnpm api:types` | Regenerate `app/types/api.ts` from the OpenAPI snapshot |
 | `pnpm api:check` | Fail if generated API types drift |
 | `pnpm design:check` | Enforce the design contract bans and required tokens |
+| `scripts/local-stack.sh up` | Start the backend, seed, bootstrap, and smoke-test |
 
 ## Layout
 
@@ -60,7 +71,8 @@ app/
   utils/                API client, problem parsing, catalog, money, cart,
                         idempotency, order status
 openapi/storefront.yaml pinned API contract
-scripts/                API type and design contract checks
+docs/                   visual QA record and release checklist
+scripts/                API type and design contract checks, local stack wrapper
 tests/                  Vitest and Playwright tests
 ```
 
@@ -99,6 +111,14 @@ tests/                  Vitest and Playwright tests
   requests use `credentials: 'include'`.
 - A 401 on a protected request triggers one single-flight refresh using the Web
   Locks API, then retries once.
+- Refresh is serialized across tabs. Web Locks is the primary mechanism; browsers
+  without it fall back to a `localStorage` lease that expires on a crashed tab and
+  gives up after a deadline instead of blocking forever.
+- Login, logout, and terminal session loss are broadcast to other tabs over a
+  `BroadcastChannel` with a `storage`-event fallback. A token never crosses the
+  channel: the receiving tab clears its memory-only session, redirects protected
+  pages to sign-in, or restores from the refresh cookie after another tab signs
+  in.
 - SSR is public-read only. The Nuxt server never holds a token and never
   refreshes a session.
 - Registration does not sign the user in; the client calls login immediately
@@ -193,10 +213,45 @@ address, order, payment, and idempotency state before each test; seeded carts,
 orders, and price overrides are passed through its `state` option or seed
 helpers. Set `CI=true` to serve the production build (`pnpm build` first).
 
+The suite also covers two-tab logout and session loss, axe on all key pages,
+keyboard and zoom behavior, LCP/CLS/INP budgets, and committed visual
+baselines. Unit coverage is enforced by thresholds in `vitest.config.ts`.
+
+## Accessibility, performance, and visual QA
+
+- Axe (WCAG 2 A/AA) runs on every key page and flow. Keyboard-only coverage
+  checks the skip link and its visible focus ring, focus restoration after a
+  dialog closes, and horizontal-overflow freedom at 320px and at a 200% zoom
+  viewport.
+- A budgeted Playwright run collects LCP, CLS, and INP from
+  `PerformanceObserver` on the catalog, a product page, and search typing. The
+  budgets are 2,500 ms LCP, 0.1 CLS, and 200 ms INP. Inter is preloaded and the
+  API origin is preconnected; `Geist Mono` is not preloaded because it is not
+  used above the fold.
+- Catalog responses are projected onto the card fields plus the newest cursor
+  before they enter the hydration payload, so descriptions and tax metadata no
+  longer ship twice. The catalog is SSR, not prerendered, so Nuxt payload
+  extraction does not apply.
+- Six committed screenshots guard the home, catalog, cart, sign-in, and paid
+  order layouts. A separate pass writes the `design.md` §15 matrix (four widths,
+  light and dark, populated, empty, loading, and error states, long content,
+  focus, and 200% zoom) to `test-results/visual-matrix/` and fails on horizontal
+  overflow. See `docs/visual-qa.md`.
+
+## CI and release
+
+CI is split into three jobs: lint/contracts/types, unit tests with coverage
+thresholds, and the full Playwright suite against the production preview. The
+end-to-end job uploads the visual matrix, and the unit job uploads coverage.
+Branch protection and the release checklist live in `docs/release.md`; they are
+repository settings rather than code.
+
 ## Status
 
-Phase 4 (payments and orders) is complete: payment selection, initiation,
-bounded status polling, order history, order detail, cancellation, and refund
-visibility are built and covered by unit, component, and end-to-end tests. The
-admin console remains out of scope.
+Phases 1–5 are complete and the storefront is production-ready. Phase 4 added
+payment selection, initiation, bounded status polling, order history, order
+detail, cancellation, and refund visibility. Phase 5 added cross-tab session
+coordination, the visual QA baseline and matrix, keyboard/zoom/contrast
+coverage, performance budgets and catalog payload trimming, and the split CI
+pipeline. The admin console remains out of scope.
 
