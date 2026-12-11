@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '~/stores/auth'
 import type { User } from '~/types/models'
 import { ApiError } from '~/types/problem'
+import { broadcastSessionEvent } from '~/utils/session-channel'
+
+vi.mock('~/utils/session-channel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('~/utils/session-channel')>()
+
+  return { ...actual, broadcastSessionEvent: vi.fn() }
+})
 
 const { api } = vi.hoisted(() => ({
   api: {
@@ -54,6 +61,9 @@ describe('useAuthStore', () => {
     expect(auth.status).toBe('authenticated')
     expect(auth.isAuthenticated).toBe(true)
     expect(auth.restored).toBe(true)
+    expect(broadcastSessionEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'login' }),
+    )
   })
 
   it('keeps the error when login fails and does not grant a session', async () => {
@@ -128,6 +138,25 @@ describe('useAuthStore', () => {
     expect(auth.lastError).toBe(reused)
   })
 
+  it('broadcasts a terminal session loss with its reason', () => {
+    const auth = useAuthStore()
+    auth.setSession('access-token', user)
+
+    auth.setSessionLost(new ApiError(
+      {
+        type: 'about:blank',
+        title: 'Session expired',
+        status: 401,
+        code: 'TOKEN_EXPIRED',
+      },
+      401,
+    ))
+
+    expect(broadcastSessionEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'session-lost', reason: 'expired' }),
+    )
+  })
+
   it('restores the session once for concurrent callers', async () => {
     api.refreshAccessToken.mockImplementation(async () => {
       useAuthStore().setSession('access-token', user)
@@ -165,6 +194,37 @@ describe('useAuthStore', () => {
     expect(auth.accessToken).toBeNull()
     expect(auth.user).toBeNull()
     expect(auth.status).toBe('anonymous')
+  })
+
+  it('broadcasts logout even when the revocation request fails', async () => {
+    api.request.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const auth = useAuthStore()
+    auth.setSession('access-token', user)
+
+    await auth.logout()
+
+    expect(broadcastSessionEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'logout' }),
+    )
+  })
+
+  it('applies remote logout and session loss without calling the API', () => {
+    const auth = useAuthStore()
+    auth.setSession('access-token', user)
+    api.request.mockClear()
+
+    auth.applyRemoteLogout()
+
+    expect(auth.isAuthenticated).toBe(false)
+    expect(auth.sessionEndedReason).toBeNull()
+
+    auth.setSession('access-token', user)
+    auth.applyRemoteSessionLost('reused')
+
+    expect(auth.isAuthenticated).toBe(false)
+    expect(auth.sessionEndedReason).toBe('reused')
+    expect(api.request).not.toHaveBeenCalled()
   })
 
   it('falls back to the email local-part for the display name', () => {

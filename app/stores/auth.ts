@@ -4,9 +4,12 @@ import type { ApiError } from '~/types/problem'
 import type { LoginResponse, RegisterResponse, User } from '~/types/models'
 import { toApiError } from '~/utils/problem'
 import { useIdempotencyRegistry } from '~/utils/idempotency-storage'
+import {
+  broadcastSessionEvent,
+  type SessionEndedReason,
+} from '~/utils/session-channel'
 
 type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'anonymous'
-type SessionEndedReason = 'expired' | 'reused' | null
 
 let restorePromise: Promise<void> | null = null
 
@@ -58,6 +61,24 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null
     status.value = 'anonymous'
     restored.value = true
+
+    broadcastSessionEvent({
+      type: 'session-lost',
+      at: Date.now(),
+      reason: sessionEndedReason.value,
+    })
+  }
+
+  function applyRemoteLogout(): void {
+    clearSession()
+    sessionEndedReason.value = null
+    lastError.value = null
+  }
+
+  function applyRemoteSessionLost(reason: SessionEndedReason): void {
+    clearSession()
+    sessionEndedReason.value = reason
+    lastError.value = null
   }
 
   async function restore(force = false): Promise<void> {
@@ -93,6 +114,7 @@ export const useAuthStore = defineStore('auth', () => {
       })
 
       setSession(response.access_token, response.user)
+      broadcastSessionEvent({ type: 'login', at: Date.now() })
       return response.user
     }
     catch (error) {
@@ -130,6 +152,7 @@ export const useAuthStore = defineStore('auth', () => {
       clearSession()
       sessionEndedReason.value = null
       lastError.value = null
+      broadcastSessionEvent({ type: 'logout', at: Date.now() })
 
       if (userId) {
         try {
@@ -157,6 +180,8 @@ export const useAuthStore = defineStore('auth', () => {
     setSession,
     clearSession,
     setSessionLost,
+    applyRemoteLogout,
+    applyRemoteSessionLost,
     restore,
     login,
     register,
