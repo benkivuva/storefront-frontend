@@ -73,6 +73,22 @@ export async function setMockPrice(
   }
 }
 
+/** Rename a catalog product so visual checks can include long names. */
+export async function setMockProductName(
+  productId: string,
+  name: string,
+): Promise<void> {
+  const response = await fetch(`${apiOrigin}/__e2e/product-name`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ product_id: productId, name }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Mock API name change failed with status ${response.status}`)
+  }
+}
+
 export interface MockOrderSeed {
   status?: string
   items?: Array<{ product_id: string, quantity: number }>

@@ -22,6 +22,13 @@ export default defineConfig({
     baseURL: appUrl,
     trace: 'on-first-retry',
   },
+  expect: {
+    toHaveScreenshot: {
+      animations: 'disabled',
+      caret: 'hide',
+      maxDiffPixelRatio: 0.01,
+    },
+  },
   projects: [
     {
       name: 'chromium',

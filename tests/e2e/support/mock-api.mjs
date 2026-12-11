@@ -288,6 +288,10 @@ const initialPrices = new Map(
   catalog.map(product => [product.id, product.price_minor]),
 )
 
+const initialNames = new Map(
+  catalog.map(product => [product.id, product.name]),
+)
+
 const state = {
   cartLines: new Map(),
   addresses: [],
@@ -338,6 +342,10 @@ function resetState(options = {}) {
   state.prices = new Map(initialPrices)
   state.outOfStock = new Set(options.out_of_stock ?? [])
   state.nextOrderId = 9_001
+
+  for (const product of catalog) {
+    product.name = initialNames.get(product.id) ?? product.name
+  }
 
   for (const [id, price] of Object.entries(options.prices ?? {})) {
     if (!initialPrices.has(id)) continue
@@ -705,6 +713,29 @@ const server = createServer(async (request, response) => {
     }
 
     state.prices.set(productId, Math.trunc(Number(body.price_minor)))
+    sendJson(response, 200, { ok: true }, origin)
+    return
+  }
+
+  if (url.pathname === '/__e2e/product-name' && request.method === 'POST') {
+    const body = await readJson(request).catch(() => ({}))
+    const product = catalog.find(
+      item => item.id === String(body.product_id ?? ''),
+    )
+
+    if (!product) {
+      sendProblem(
+        response,
+        404,
+        'NOT_FOUND',
+        'Product not found',
+        origin,
+        'req_e2e_name',
+      )
+      return
+    }
+
+    product.name = String(body.name ?? product.name)
     sendJson(response, 200, { ok: true }, origin)
     return
   }
