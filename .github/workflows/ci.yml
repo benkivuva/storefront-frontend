@@ -5,14 +5,18 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  verify:
+  quality:
+    name: Lint, contracts, and types
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -42,19 +46,81 @@ jobs:
       - name: Typecheck
         run: corepack pnpm typecheck
 
-      - name: Unit tests
-        run: corepack pnpm test:unit
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
-      - name: Build
-        run: corepack pnpm build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+
+      - name: Unit tests with coverage
+        run: corepack pnpm test:coverage
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+
+  e2e:
+    name: End-to-end against the production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: [quality, unit]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
 
       - name: Install Playwright browser
         run: corepack pnpm exec playwright install --with-deps chromium
+
+      # Playwright serves `pnpm preview` when CI is true, so the suite must run
+      # against a fresh production build.
+      - name: Build
+        run: corepack pnpm build
 
       - name: End-to-end tests
         run: corepack pnpm test:e2e
         env:
           CI: 'true'
+
+      - name: Upload visual review matrix
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-matrix
+          path: test-results/visual-matrix/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload Playwright report
         if: failure()

@@ -29,6 +29,14 @@ export default defineVitestConfig({
         'app/utils/**/*.ts',
       ],
       exclude: ['app/types/**'],
+      // The rest of the app is covered end-to-end. Keep a floor under the unit
+      // suite so new branches come with tests.
+      thresholds: {
+        statements: 52,
+        branches: 48,
+        functions: 46,
+        lines: 52,
+      },
     },
   },
 })
