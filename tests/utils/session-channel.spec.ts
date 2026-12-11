@@ -67,13 +67,14 @@ describe('parseSessionEvent', () => {
     expect(parseSessionEvent('not-json')).toBeNull()
     expect(parseSessionEvent('{"type":"logout"}')).toBeNull()
     expect(parseSessionEvent({ type: 'refresh', at: 1 })).toBeNull()
+    expect(parseSessionEvent({ type: 'logout', at: 1, origin: 2 })).toBeNull()
     expect(parseSessionEvent({ type: 'session-lost', reason: 'nope' })).toBeNull()
     expect(parseSessionEvent(null)).toBeNull()
   })
 })
 
 describe('openSessionChannel', () => {
-  it('delivers BroadcastChannel messages and closes cleanly', () => {
+  it('delivers BroadcastChannel messages from other tabs and closes cleanly', () => {
     const channel = new FakeChannel()
     const handler = vi.fn<(event: SessionEvent) => void>()
 
@@ -81,13 +82,19 @@ describe('openSessionChannel', () => {
       broadcast: channel,
       storage: null,
       target: null,
+      origin: 'tab-a',
     })
 
-    channel.receive({ type: 'logout', at: 5 })
+    channel.receive({ type: 'logout', at: 4, origin: 'tab-a' })
+    channel.receive({ type: 'logout', at: 5, origin: 'tab-b' })
     channel.receive({ type: 'unknown' })
 
     expect(handler).toHaveBeenCalledTimes(1)
-    expect(handler).toHaveBeenCalledWith({ type: 'logout', at: 5 })
+    expect(handler).toHaveBeenCalledWith({
+      type: 'logout',
+      at: 5,
+      origin: 'tab-b',
+    })
 
     close?.()
     expect(channel.closed).toBe(true)

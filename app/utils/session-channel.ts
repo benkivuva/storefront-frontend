@@ -9,8 +9,19 @@ export type SessionEvent
     | { type: 'logout', at: number }
     | { type: 'session-lost', at: number, reason: SessionEndedReason }
 
+/**
+ * Signals are stamped with the sending tab so a channel that is also open in
+ * the same tab does not re-apply its own event. BroadcastChannel never echoes
+ * to the sending object, but the sender and subscriber are separate objects.
+ */
+export type SessionSignal = SessionEvent & { origin?: string }
+
 export const SESSION_CHANNEL_NAME = 'storefront-session'
 export const SESSION_STORAGE_KEY = 'storefront-session-event'
+
+const SESSION_TAB_ID = `${Date.now().toString(36)}-${
+  Math.random().toString(36).slice(2)
+}`
 
 export interface SessionBroadcastChannel {
   postMessage: (value: unknown) => void
@@ -34,25 +45,33 @@ export interface SessionChannelOptions {
   broadcast?: SessionBroadcastChannel | null
   storage?: Storage | null
   target?: StorageEventTarget | null
+  /** Override the tab identity in tests. */
+  origin?: string
 }
 
 function isSessionEndedReason(value: unknown): value is SessionEndedReason {
   return value === null || value === 'expired' || value === 'reused'
 }
 
-function isSessionEvent(value: unknown): value is SessionEvent {
+function isSessionEvent(value: unknown): value is SessionSignal {
   if (!value || typeof value !== 'object') return false
 
-  const event = value as { type?: unknown, at?: unknown, reason?: unknown }
+  const event = value as {
+    type?: unknown
+    at?: unknown
+    reason?: unknown
+    origin?: unknown
+  }
 
   if (typeof event.at !== 'number') return false
+  if (event.origin !== undefined && typeof event.origin !== 'string') return false
 
   if (event.type === 'login' || event.type === 'logout') return true
 
   return event.type === 'session-lost' && isSessionEndedReason(event.reason)
 }
 
-export function parseSessionEvent(raw: unknown): SessionEvent | null {
+export function parseSessionEvent(raw: unknown): SessionSignal | null {
   if (typeof raw === 'string') {
     try {
       return parseSessionEvent(JSON.parse(raw))
@@ -93,6 +112,7 @@ export function openSessionChannel(
     return null
   }
 
+  const origin = options.origin ?? SESSION_TAB_ID
   const broadcast = options.broadcast === undefined
     ? browserBroadcastChannel()
     : options.broadcast
@@ -100,7 +120,7 @@ export function openSessionChannel(
   if (broadcast) {
     broadcast.onmessage = (message) => {
       const event = parseSessionEvent(message.data)
-      if (event) handler(event)
+      if (event && event.origin !== origin) handler(event)
     }
 
     return () => broadcast.close()
@@ -121,7 +141,7 @@ export function openSessionChannel(
     if (event.key !== SESSION_STORAGE_KEY || !event.newValue) return
 
     const parsed = parseSessionEvent(event.newValue)
-    if (parsed) handler(parsed)
+    if (parsed && parsed.origin !== origin) handler(parsed)
   }
 
   target.addEventListener('storage', listener)
@@ -160,5 +180,5 @@ export function broadcastSessionEvent(event: SessionEvent): void {
 
   if (sender === undefined) sender = browserSender()
 
-  sender?.postMessage(event)
+  sender?.postMessage({ ...event, origin: SESSION_TAB_ID })
 }
