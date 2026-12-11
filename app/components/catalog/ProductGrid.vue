@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Category, Product } from '~/types/models'
+import type { Category } from '~/types/models'
+import type { CatalogProduct } from '~/utils/catalog'
 
 const props = withDefaults(
   defineProps<{
-    products: Product[]
+    products: CatalogProduct[]
     categories?: Category[]
     highlight?: string
   }>(),
@@ -15,7 +16,7 @@ const categoryNames = computed(
   () => new Map(props.categories.map(category => [category.id, category.name])),
 )
 
-function categoryName(product: Product): string | undefined {
+function categoryName(product: CatalogProduct): string | undefined {
   return product.category_id
     ? categoryNames.value.get(product.category_id)
     : undefined

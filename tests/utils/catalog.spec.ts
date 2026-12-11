@@ -16,6 +16,7 @@ import {
   resolveCategoryId,
   taxNote,
   toCatalogApiQuery,
+  toCatalogProducts,
 } from '~/utils/catalog'
 
 function product(
@@ -284,6 +285,23 @@ describe('catalog helpers', () => {
     ]
 
     expect(dedupeProducts(products).map(item => item.name)).toEqual(['A', 'B'])
+  })
+
+  it('extracts only the fields the catalog cards and cursor need', () => {
+    const [summary] = toCatalogProducts([
+      product('1', 'A', '2026-12-06T09:20:43Z'),
+    ])
+
+    expect(summary).toEqual({
+      id: '1',
+      sku: 'SKU-1',
+      name: 'A',
+      price_minor: 10_000,
+      currency: 'KES',
+      created_at: '2026-12-06T09:20:43Z',
+    })
+    expect(summary).not.toHaveProperty('description')
+    expect(summary).not.toHaveProperty('tax_class')
   })
 
   it('describes tax treatment without implying an add-on', () => {

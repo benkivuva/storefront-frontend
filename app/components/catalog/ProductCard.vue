@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Product } from '~/types/models'
+import type { CatalogProduct } from '~/utils/catalog'
 import { formatMoney } from '~/utils/money'
 import { highlightSegments } from '~/utils/search'
 
 const props = defineProps<{
-  product: Product
+  product: CatalogProduct
   categoryName?: string
   highlight?: string
 }>()

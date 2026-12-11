@@ -1,12 +1,13 @@
 import { computed, type Ref } from 'vue'
-import type { Category, Product, ProductsResponse } from '~/types/models'
+import type { Category, ProductsResponse } from '~/types/models'
 import { cachedPayloadData } from '~/utils/async-data'
 import {
   catalogQueryToRecord,
-  dedupeProducts,
   parseCatalogQuery,
   resolveCategoryId,
   toCatalogApiQuery,
+  toCatalogProducts,
+  type CatalogProduct,
 } from '~/utils/catalog'
 
 /**
@@ -34,7 +35,7 @@ export async function useCatalogProducts(categories: Ref<Category[]>) {
     ])}`,
   )
 
-  const request = useAsyncData<Product[]>(
+  const request = useAsyncData<CatalogProduct[]>(
     key,
     async ({ signal }) => {
       const response = await useServerApi()<ProductsResponse>(
@@ -45,11 +46,11 @@ export async function useCatalogProducts(categories: Ref<Category[]>) {
         },
       )
 
-      return dedupeProducts(response.products ?? [])
+      return toCatalogProducts(response.products ?? [])
     },
     {
       default: () => [],
-      getCachedData: key => cachedPayloadData<Product[]>(key),
+      getCachedData: key => cachedPayloadData<CatalogProduct[]>(key),
     },
   )
 

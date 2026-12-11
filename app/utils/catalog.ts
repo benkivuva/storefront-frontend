@@ -284,7 +284,7 @@ export function toCatalogApiQuery(
 
 export function nextCatalogCursor(
   query: CatalogQuery,
-  products: Product[],
+  products: Array<Pick<Product, 'created_at'>>,
 ): string | null {
   const last = products.at(-1)
   if (!last) return null
@@ -319,6 +319,38 @@ export function dedupeProducts(products: Product[]): Product[] {
   }
 
   return unique
+}
+
+/**
+ * The catalog list only needs the fields the cards, category names, and the
+ * newest cursor use. Dropping descriptions and tax metadata from the SSR
+ * hydration payload keeps the first response small without changing the API.
+ */
+export type CatalogProduct = Pick<
+  Product,
+  | 'id'
+  | 'sku'
+  | 'name'
+  | 'category_id'
+  | 'price_minor'
+  | 'currency'
+  | 'created_at'
+>
+
+export function toCatalogProduct(product: Product): CatalogProduct {
+  return {
+    id: product.id,
+    sku: product.sku,
+    name: product.name,
+    category_id: product.category_id,
+    price_minor: product.price_minor,
+    currency: product.currency,
+    created_at: product.created_at,
+  }
+}
+
+export function toCatalogProducts(products: Product[]): CatalogProduct[] {
+  return dedupeProducts(products).map(toCatalogProduct)
 }
 
 export function taxNote(taxClass: Product['tax_class'] | undefined): string {
