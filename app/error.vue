@@ -16,7 +16,8 @@ function goHome() {
   <div class="flex min-h-dvh flex-col bg-canvas">
     <main
       id="main"
-      class="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center px-4 py-16 sm:px-6"
+      tabindex="-1"
+      class="mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center px-4 py-16 focus:outline-none sm:px-6"
     >
       <p class="text-xs font-medium text-ink-faint">
         {{ isNotFound ? '404' : 'Error' }}

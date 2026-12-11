@@ -1,6 +1,20 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { mockApi, seedMockOrder } from './support/api'
+
+const aster = '00000000-0000-4000-8000-000000000001'
+
+async function expectNoHorizontalOverflow(page: Page) {
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth
+          - document.documentElement.clientWidth,
+      ),
+    )
+    .toBeLessThanOrEqual(1)
+}
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
@@ -166,4 +180,81 @@ test('order detail with payment methods has no detectable accessibility violatio
     .analyze()
 
   expect(results.violations).toEqual([])
+})
+
+test('the skip link moves focus into the main landmark with a visible ring', async ({
+  page,
+}) => {
+  await mockApi(page)
+  await page.goto('/')
+
+  await page.keyboard.press('Tab')
+
+  const skipLink = page.getByRole('link', { name: 'Skip to content' })
+  await expect(skipLink).toBeFocused()
+
+  const outline = await skipLink.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      style: style.outlineStyle,
+      width: Number.parseFloat(style.outlineWidth),
+    }
+  })
+
+  expect(outline.style).not.toBe('none')
+  expect(outline.width).toBeGreaterThan(0)
+
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#main')).toBeFocused()
+})
+
+test('closing the cancel dialog restores focus to its trigger', async ({
+  page,
+}) => {
+  await mockApi(page, { session: true })
+  const order = await seedMockOrder({
+    items: [{ product_id: aster, quantity: 1 }],
+  })
+
+  await page.goto(`/orders/${order.id}`)
+
+  const trigger = page.getByRole('button', { name: 'Cancel order' })
+  await trigger.focus()
+  await trigger.press('Enter')
+
+  await expect(page.getByRole('dialog')).toBeVisible()
+
+  await page.keyboard.press('Escape')
+
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
+
+test('key pages fit a 320px viewport without horizontal scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await mockApi(page, { session: true })
+
+  for (const path of ['/', '/products', '/cart', '/orders', '/login']) {
+    await page.goto(path)
+    await expectNoHorizontalOverflow(page)
+  }
+})
+
+test.describe('200% zoom', () => {
+  // A 1280px window at 200% zoom exposes a 640px CSS viewport at 2x DPR.
+  test.use({
+    viewport: { width: 640, height: 450 },
+    deviceScaleFactor: 2,
+  })
+
+  test('key pages reflow without horizontal scrolling', async ({ page }) => {
+    await mockApi(page, { session: true })
+
+    for (const path of ['/', '/products', '/cart', '/orders']) {
+      await page.goto(path)
+      await expectNoHorizontalOverflow(page)
+    }
+  })
 })
