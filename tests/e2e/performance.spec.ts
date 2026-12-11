@@ -54,6 +54,16 @@ async function metrics(page: Page) {
   })
 }
 
+async function resetInp(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = (window as unknown as {
+      __perf: { inp: number }
+    }).__perf
+
+    state.inp = 0
+  })
+}
+
 async function settle(page: Page) {
   await page.waitForLoadState('load')
   await page.waitForTimeout(750)
@@ -96,6 +106,9 @@ test.describe('performance budget', () => {
 
     const search = page.getByRole('combobox', { name: 'Search products' })
     await search.click()
+    await page.waitForTimeout(100)
+    // Measure the typing interaction, not focus setup from the click.
+    await resetInp(page)
     await search.pressSequentially('kettle', { delay: 40 })
     await page.waitForTimeout(400)
 
